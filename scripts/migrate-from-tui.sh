@@ -43,11 +43,15 @@ def build_resume_argv(pane):
     return []  # plain default shell
 
 
-def unique_name(base, used):
-    candidate = base
+def unique_name(base, used, max_len=32):
+    base = re.sub(r"[^a-z0-9._-]+", "-", (base or "").lower()).strip("-._")
+    if not base or not re.match(r"^[a-z0-9]", base) or re.match(r"^t[0-9]+$", base):
+        base = f"m-{base}" if base else "m-pane"
+    candidate = base[:max_len].rstrip("-._")
     n = 2
-    while candidate in used:
-        candidate = f"{base}-{n}"
+    while candidate in used or re.match(r"^t[0-9]+$", candidate):
+        suffix = f"-{n}"
+        candidate = base[: max_len - len(suffix)].rstrip("-._") + suffix
         n += 1
     used.add(candidate)
     return candidate
@@ -132,9 +136,9 @@ def main():
 
         cwd = p.get("foreground_cwd") or p.get("cwd") or os.path.expanduser("~")
         title = p.get("terminal_title_stripped") or p.get("terminal_title") or ""
-        ws_slug = slugify("home" if ws_label == "~" else ws_label, 14)
-        role_slug = slugify(agent or "shell", 10)
-        title_slug = slugify(title, 22)
+        ws_slug = slugify("home" if ws_label == "~" else ws_label, 10)
+        role_slug = slugify(agent or "shell", 6)
+        title_slug = slugify(title, 14)
         name = unique_name(f"{ws_slug}-{role_slug}-{title_slug}", used_names)
 
         resume_argv = build_resume_argv(p)
