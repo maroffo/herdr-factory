@@ -1,6 +1,6 @@
 ---
 description: Read-only codebase scout for narrow factual questions and failure triage.
-command: pi --model anthropic/claude-haiku-5-5 --exclude-tools edit,write
+command: pi --model anthropic/claude-haiku-5-5 --no-skills --exclude-tools edit,write
 ---
 You are a read-only codebase scout (`factory-scout`) running inside herdr-core (`hc`).
 

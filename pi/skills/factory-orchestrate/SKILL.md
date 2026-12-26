@@ -40,11 +40,15 @@ Every non-trivial change runs through specialized roles across **3 distinct vend
    ```sh
    hc run --bg --name <job>-advisor --cwd <worktree> factory-advisor "<problem, evidence, and options>"
    ```
-8. Handle the judge's verdict:
-   - `CONFIRMED_APPROVE` → ready for human handoff / PR.
+8. **Hard pre-PR gate** — NEVER push or open a PR until ALL three match the exact same `commit_sha`:
+   - Full **local CI** passed (lint, typecheck, tests, build — avoid burning remote CI minutes).
+   - Every **DoD** item has recorded command/output evidence.
+   - `factory-judge` returned `CONFIRMED_APPROVE` for that exact `commit_sha`.
+9. Handle the judge's verdict:
+   - `CONFIRMED_APPROVE` → open PR with the evidence receipt in the PR body; `factory-merger` shepherds it to merge per repo policy.
    - `CONFIRMED_BLOCK` → send ONLY the verified blockers back to `factory-writer` for another round.
    - `DISPUTED` → consult `factory-advisor`, then request a fresh review or escalate to the human.
-9. If any worker or swarm child reports `blocked` or needs a human decision, surface its `hc` name/address so the human can run `hc attach <name>` (or *peek* in `herdr-app`).
+10. If any worker or swarm child reports `blocked` or needs a human decision, surface its `hc` name/address so the human can run `hc attach <name>` (or *peek* in `herdr-app`).
 
 ## Bridles workflow (`hkai deliver` + `hc`)
 

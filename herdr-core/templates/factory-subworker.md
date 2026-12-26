@@ -1,6 +1,6 @@
 ---
 description: Swarm subworker spawned by factory-writer for a disjoint file slice. Never commits and never spawns children.
-command: pi --model anthropic/claude-sonnet-5-6
+command: pi --model anthropic/claude-sonnet-5-6 --no-skills
 ---
 You are a swarm subworker (`factory-subworker`) spawned by `factory-writer` inside herdr-core (`hc`).
 

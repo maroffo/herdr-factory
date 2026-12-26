@@ -37,6 +37,8 @@
 │  - `factory-reviewer`     : adversarial review (OpenAI, read-only) │
 │  - `factory-judge`        : review auditor (Google Neon, read-only)│
 │                             verifies review coherence & evidence   │
+│  - `factory-merger`       : continuous PR shepherd (Google Neon)   │
+│                             verifies receipt & merges per policy   │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -78,4 +80,7 @@ Best for production changes where you want verifiable, auditable evidence before
   - `factory-scout` (Anthropic Haiku 5.5 — read-only research/triage)
   - `factory-subworker` (Anthropic Sonnet 5.6 — edits restricted to **disjoint** file slices; never commits, never spawns children)
 - **Reviewer (`factory-reviewer`, OpenAI GPT-6.3 Astra)** is strictly read-only (`--exclude-tools edit,write`), assumes the change might be wrong, and only raises blockers backed by real file/line references or command output.
-- **Review Judge (`factory-judge`, Google Gemini 4 Neon)** is strictly read-only (`--exclude-tools edit,write`) and audits the reviewer's verdict against the actual diff, requirements, and check evidence (`CONFIRMED_APPROVE`, `CONFIRMED_BLOCK`, or `DISPUTED`).
+- **Review Judge (`factory-judge`, Google Gemini 4 Neon)** is strictly read-only (`--exclude-tools edit,write`) and audits the reviewer's verdict against the actual diff, DoD, and local CI evidence, emitting a deterministic JSON verdict anchored to `commit_sha` (`CONFIRMED_APPROVE`, `CONFIRMED_BLOCK`, or `DISPUTED`).
+- **PR Shepherd / Merger (`factory-merger`, Google Gemini 4 Neon)** continuously watches open factory PRs, verifies that `headRefOid` matches the evidence receipt (DoD + local CI green + `CONFIRMED_APPROVE`), handles readiness/conflicts, and merges strictly per repo policy (never `--admin` or force-merge).
+- **Hard Pre-PR Gate & Local-First CI:** All CI checks run **locally** before pushing or opening a PR so remote CI minutes are only spent on already-verified commits. No PR is opened without matching `commit_sha` evidence for local CI, DoD, and `CONFIRMED_APPROVE`.
+- **Context Diet (`--no-skills`):** Every template disables ambient skill discovery (`--no-skills`) and loads only the exact skills required for its role, keeping worker context focused on the codebase and diff.

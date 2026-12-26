@@ -15,14 +15,15 @@ herdr-factory/
 ├── docs/
 │   └── architecture.md              # Dual-mode architecture (hc interactive + Bridles)
 ├── herdr-core/
-│   └── templates/                   # `hc` agent templates for Pi roles
-│       ├── factory-orchestrator.md  # Coordinator (Opus 5.6)
-│       ├── factory-planner.md       # Execution plans & slices (Fable 5.2, read-only)
+│   └── templates/                   # `hc` agent templates for Pi roles (--no-skills diet)
+│       ├── factory-orchestrator.md  # Coordinator + hard pre-PR gate (Opus 5.6)
+│       ├── factory-planner.md       # Plans, DoD & local CI commands (Fable 5.2, read-only)
 │       ├── factory-advisor.md       # Senior technical consultant (OpenAI Astra, read-only)
-│       ├── factory-writer.md        # Lead dev (Opus 5.6) — can spawn swarm
+│       ├── factory-writer.md        # Lead dev + local CI + swarm (Opus 5.6)
 │       ├── factory-subworker.md     # Swarm slice worker (Sonnet 5.6, no commit)
-│       ├── factory-reviewer.md      # Adversarial reviewer (OpenAI Astra, read-only)
-│       ├── factory-judge.md         # Review auditor (Google Neon, read-only)
+│       ├── factory-reviewer.md      # Adversarial review -> JSON (OpenAI Astra, read-only)
+│       ├── factory-judge.md         # Review auditor -> JSON (Google Neon, read-only)
+│       ├── factory-merger.md        # Continuous PR shepherd & merge agent (Google Neon)
 │       └── factory-scout.md         # Fast read-only scout (Haiku 5.5)
 ├── pi/
 │   └── skills/
