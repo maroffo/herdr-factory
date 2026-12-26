@@ -18,7 +18,7 @@ network_policies:
         rules:
           - allow:
               method: POST
-              path: /v1/messages
+              path: /v1/**
         credential_binding:
           provider: anthropic-oauth
     binaries:

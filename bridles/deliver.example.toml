@@ -12,7 +12,7 @@ agent_seconds = 3600
 
 [routes.writer]
 profile = "pi"
-vendor = "anthropic"
+vendor = "google"
 
 [routes.reviewer]
 profile = "astra"
