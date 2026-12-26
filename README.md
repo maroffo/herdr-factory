@@ -16,7 +16,9 @@ herdr-factory/
 │   └── architecture.md              # Dual-mode architecture (hc interactive + Bridles)
 ├── herdr-core/
 │   └── templates/                   # `hc` agent templates for Pi roles
-│       ├── factory-orchestrator.md  # Coordinator of the 3 agents (Opus 5.6)
+│       ├── factory-orchestrator.md  # Coordinator (Opus 5.6)
+│       ├── factory-planner.md       # Execution plans & slices (Fable 5.2, read-only)
+│       ├── factory-advisor.md       # Senior technical consultant (OpenAI Astra, read-only)
 │       ├── factory-writer.md        # Lead dev (Opus 5.6) — can spawn swarm
 │       ├── factory-subworker.md     # Swarm slice worker (Sonnet 5.6, no commit)
 │       ├── factory-reviewer.md      # Adversarial reviewer (OpenAI Astra, read-only)

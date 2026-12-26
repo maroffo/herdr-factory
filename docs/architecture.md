@@ -26,8 +26,10 @@
                                 │
                                 ▼
 ┌────────────────────────────────────────────────────────────────────┐
-│  Agent Layer: Pi (`pi`) — orchestrator + 3 core agents + swarm     │
-│  - `factory-orchestrator` : coordinates the 3 agents (Opus 5.6)    │
+│  Agent Layer: Pi (`pi`) — orchestrator + planner + 3 core + advisor│
+│  - `factory-orchestrator` : coordinates pipeline (Opus 5.6)        │
+│  - `factory-planner`      : execution plans & slices (Fable 5.2)   │
+│  - `factory-advisor`      : senior technical consult (OpenAI Astra)│
 │  - `factory-writer`       : lead dev (Opus 5.6); may spawn a       │
 │                             bounded swarm of `factory-scout`       │
 │                             (Haiku 5.5) & `factory-subworker`      │
@@ -69,7 +71,9 @@ Best for production changes where you want verifiable, auditable evidence before
 
 ## Role separation & swarm rules
 
-- **Orchestrator (`factory-orchestrator`, Anthropic Opus 5.6)** coordinates the 3 core agents (`writer` → `reviewer` → `judge`), manages worktrees, enforces round budgets, and hands off to the human (or bridges to `hkai deliver`).
+- **Orchestrator (`factory-orchestrator`, Anthropic Opus 5.6)** coordinates the pipeline (`planner` → `writer` → `reviewer` → `judge`), consults `factory-advisor` on stalls/disputes, manages worktrees, enforces round budgets, and hands off to the human (or bridges to `hkai deliver`).
+- **Planner (`factory-planner`, Anthropic Fable 5.2, read-only)** reads the codebase before coding and produces a concrete execution plan, disjoint swarm slices, and verification checks.
+- **Advisor (`factory-advisor`, OpenAI GPT-6.3 Astra, read-only)** is the senior consultant called whenever the orchestrator or writer is stuck, facing a hard trade-off, or resolving a `DISPUTED` review.
 - **Writer (`factory-writer`, Anthropic Opus 5.6)** owns the worktree, runs final checks, and is the **only** agent that commits. For larger tasks, it may spawn a bounded swarm (depth = 1) of:
   - `factory-scout` (Anthropic Haiku 5.5 — read-only research/triage)
   - `factory-subworker` (Anthropic Sonnet 5.6 — edits restricted to **disjoint** file slices; never commits, never spawns children)

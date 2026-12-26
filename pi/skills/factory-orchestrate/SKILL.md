@@ -14,29 +14,37 @@ Run `hc --skill` once per session to load the exact CLI reference bundled with t
 
 Never let an agent bypass Bridles gates when running in Bridles mode.
 
-## Interactive workflow (`hc`) — 3-agent pipeline + writer swarm
+## Interactive workflow (`hc`) — planner → writer+swarm → reviewer → judge (+ advisor)
 
-Every change runs through **3 distinct roles on 3 distinct vendors**:
+Every non-trivial change runs through specialized roles across **3 distinct vendors**:
 
 1. Ensure each parallel job has its own isolated git worktree (`./scripts/worktree.sh create <job-id>`). Never run two `factory-writer` agents in the same worktree.
-2. **Develop (`factory-writer`, Anthropic)** — dispatch the lead developer with explicit scope and acceptance checks. For larger tasks, `factory-writer` may spawn its own bounded swarm of `factory-scout` (read-only) and `factory-subworker` (disjoint files, no commits) children via `hc`, then integrate, verify, and commit:
+2. **Plan (`factory-planner`, Anthropic Fable 5.2, read-only)** — inspect the repo and produce a concrete plan, disjoint swarm slices, and verification checks:
    ```sh
-   hc run --bg --name <job>-writer --cwd <worktree> factory-writer "<goal, allowed files, required checks>"
+   hc run --bg --name <job>-planner --cwd <worktree> factory-planner "Create an execution plan for: <task>"
    ```
-3. Wait for the writer (`hc wait --children`) and read its summary (`hc read <job>-writer --lines 120`).
-4. **Review (`factory-reviewer`, OpenAI, read-only)** — dispatch an independent adversarial review of the committed diff:
+3. **Develop (`factory-writer`, Anthropic Opus 5.6)** — dispatch the lead developer with the plan, allowed files, and acceptance checks. For larger tasks, `factory-writer` may spawn its own bounded swarm of `factory-scout` (Haiku 5.5) and `factory-subworker` (Sonnet 5.6, disjoint files, no commits) children via `hc`, then integrate, verify, and commit:
+   ```sh
+   hc run --bg --name <job>-writer --cwd <worktree> factory-writer "<plan, allowed files, required checks>"
+   ```
+4. Wait for the writer (`hc wait --children`) and read its summary (`hc read <job>-writer --lines 120`).
+5. **Review (`factory-reviewer`, OpenAI GPT-6.3 Astra, read-only)** — dispatch an independent adversarial review of the committed diff:
    ```sh
    hc run --bg --name <job>-reviewer --cwd <worktree> factory-reviewer "Review the diff against <base>. Verify checks and cite file:line evidence for any blocker."
    ```
-5. **Audit the review (`factory-judge`, Google Gemini 4 Neon, read-only)** — pass the task goal, base ref, and the reviewer's verdict to `factory-judge` to verify that the review is coherent, evidence-backed, and complete:
+6. **Audit the review (`factory-judge`, Google Gemini 4 Neon, read-only)** — pass the plan/requirements, base ref, and the reviewer's verdict to `factory-judge` to verify that the review is coherent, evidence-backed, and complete:
    ```sh
    hc run --bg --name <job>-judge --cwd <worktree> factory-judge "Audit the review of <base>..HEAD against the task requirements. Reviewer output: <summary>. Return CONFIRMED_APPROVE, CONFIRMED_BLOCK, or DISPUTED."
    ```
-6. Handle the judge's verdict:
+7. **Consult (`factory-advisor`, OpenAI GPT-6.3 Astra, read-only)** — whenever you are unsure how to proceed, blocked on repeated failures, facing an architectural trade-off, or resolving a `DISPUTED` review, consult `factory-advisor` first:
+   ```sh
+   hc run --bg --name <job>-advisor --cwd <worktree> factory-advisor "<problem, evidence, and options>"
+   ```
+8. Handle the judge's verdict:
    - `CONFIRMED_APPROVE` → ready for human handoff / PR.
    - `CONFIRMED_BLOCK` → send ONLY the verified blockers back to `factory-writer` for another round.
-   - `DISPUTED` → request a fresh review or escalate to the human.
-7. If any worker or swarm child reports `blocked` or needs a human decision, surface its `hc` name/address so the human can run `hc attach <name>` (or *peek* in `herdr-app`).
+   - `DISPUTED` → consult `factory-advisor`, then request a fresh review or escalate to the human.
+9. If any worker or swarm child reports `blocked` or needs a human decision, surface its `hc` name/address so the human can run `hc attach <name>` (or *peek* in `herdr-app`).
 
 ## Bridles workflow (`hkai deliver` + `hc`)
 

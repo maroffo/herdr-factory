@@ -38,7 +38,7 @@ fi
 
 echo ""
 echo "=== herdr-core templates ($HC_TEMPLATES_DIR) ==="
-for name in factory-orchestrator.md factory-writer.md factory-subworker.md factory-reviewer.md factory-judge.md factory-scout.md; do
+for name in factory-orchestrator.md factory-planner.md factory-advisor.md factory-writer.md factory-subworker.md factory-reviewer.md factory-judge.md factory-scout.md; do
   if [ -e "$HC_TEMPLATES_DIR/$name" ]; then
     printf "[OK]   %s\n" "$name"
   else

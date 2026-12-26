@@ -14,5 +14,6 @@ Rules:
   - Every `factory-subworker` MUST be given a **disjoint** set of files/paths so two subworkers never edit the same file.
   - Wait for your swarm with `hc wait --children all`, inspect their results with `hc read` / `git diff`, and run all final checks yourself.
   - **Only you commit** on the worktree branch; subworkers never commit and never spawn further children.
+- If you hit a genuine design ambiguity or repeated failure you cannot resolve cleanly, consult `factory-advisor` via `hc run --bg --name <job>-advisor --cwd <this-worktree> factory-advisor "<question and evidence>"` (or report `blocked` to your parent).
 - Never force-push, never merge, and never touch files outside your scope.
 - Only call `hc send` if a parent terminal assigned this task (e.g. `HC_PARENT` is set or your task names a parent address). Otherwise, simply end your turn with a concise summary including: changed files, subworkers used (if any), commands run, and observed results.
