@@ -16,12 +16,12 @@ herdr-factory/
 │   └── architecture.md              # Dual-mode architecture (hc interactive + Bridles)
 ├── herdr-core/
 │   └── templates/                   # `hc` agent templates for Pi roles
-│       ├── factory-orchestrator.md
-│       ├── factory-writer.md        # Lead dev (Anthropic) — can spawn swarm
-│       ├── factory-subworker.md     # Swarm slice worker (no commit, no children)
-│       ├── factory-reviewer.md      # Adversarial reviewer (OpenAI, read-only)
+│       ├── factory-orchestrator.md  # Coordinator of the 3 agents (Opus 5.6)
+│       ├── factory-writer.md        # Lead dev (Opus 5.6) — can spawn swarm
+│       ├── factory-subworker.md     # Swarm slice worker (Sonnet 5.6, no commit)
+│       ├── factory-reviewer.md      # Adversarial reviewer (OpenAI Astra, read-only)
 │       ├── factory-judge.md         # Review auditor (Google Neon, read-only)
-│       └── factory-scout.md         # Fast read-only codebase scout
+│       └── factory-scout.md         # Fast read-only scout (Haiku 5.5)
 ├── pi/
 │   └── skills/
 │       └── factory-orchestrate/

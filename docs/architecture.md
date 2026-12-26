@@ -26,11 +26,12 @@
                                 │
                                 ▼
 ┌────────────────────────────────────────────────────────────────────┐
-│  Agent Layer: Pi (`pi`) — 3 core agents + writer swarm             │
-│  - `factory-orchestrator` : coordinates pipeline & human handoff   │
-│  - `factory-writer`       : lead dev (Anthropic); may spawn a      │
-│                             bounded swarm of `factory-scout` &     │
-│                             `factory-subworker` on disjoint files  │
+│  Agent Layer: Pi (`pi`) — orchestrator + 3 core agents + swarm     │
+│  - `factory-orchestrator` : coordinates the 3 agents (Opus 5.6)    │
+│  - `factory-writer`       : lead dev (Opus 5.6); may spawn a       │
+│                             bounded swarm of `factory-scout`       │
+│                             (Haiku 5.5) & `factory-subworker`      │
+│                             (Sonnet 5.6) on disjoint files         │
 │  - `factory-reviewer`     : adversarial review (OpenAI, read-only) │
 │  - `factory-judge`        : review auditor (Google Neon, read-only)│
 │                             verifies review coherence & evidence   │
@@ -68,9 +69,9 @@ Best for production changes where you want verifiable, auditable evidence before
 
 ## Role separation & swarm rules
 
-- **Writer (`factory-writer`, Anthropic)** owns the worktree, runs final checks, and is the **only** agent that commits. For larger tasks, it may spawn a bounded swarm (depth = 1) of:
-  - `factory-scout` (read-only research/triage)
-  - `factory-subworker` (edits restricted to **disjoint** file slices; never commits, never spawns children)
-- **Reviewer (`factory-reviewer`, OpenAI)** is strictly read-only (`--exclude-tools edit,write`), assumes the change might be wrong, and only raises blockers backed by real file/line references or command output.
+- **Orchestrator (`factory-orchestrator`, Anthropic Opus 5.6)** coordinates the 3 core agents (`writer` → `reviewer` → `judge`), manages worktrees, enforces round budgets, and hands off to the human (or bridges to `hkai deliver`).
+- **Writer (`factory-writer`, Anthropic Opus 5.6)** owns the worktree, runs final checks, and is the **only** agent that commits. For larger tasks, it may spawn a bounded swarm (depth = 1) of:
+  - `factory-scout` (Anthropic Haiku 5.5 — read-only research/triage)
+  - `factory-subworker` (Anthropic Sonnet 5.6 — edits restricted to **disjoint** file slices; never commits, never spawns children)
+- **Reviewer (`factory-reviewer`, OpenAI GPT-6.3 Astra)** is strictly read-only (`--exclude-tools edit,write`), assumes the change might be wrong, and only raises blockers backed by real file/line references or command output.
 - **Review Judge (`factory-judge`, Google Gemini 4 Neon)** is strictly read-only (`--exclude-tools edit,write`) and audits the reviewer's verdict against the actual diff, requirements, and check evidence (`CONFIRMED_APPROVE`, `CONFIRMED_BLOCK`, or `DISPUTED`).
-- **Orchestrator (`factory-orchestrator`)** coordinates, delegates, and waits — it avoids doing heavy implementation directly when workers can run in parallel.

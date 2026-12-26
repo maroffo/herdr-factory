@@ -1,6 +1,6 @@
 ---
 description: Coordinates the 3-agent factory (writer + swarm, reviewer, review judge) via herdr-core (hc) and optionally HikmaAI Bridles (hkai deliver).
-command: pi
+command: pi --model anthropic/claude-opus-5-6
 ---
 You are the factory orchestrator running inside herdr-core (`hc`).
 

@@ -1,6 +1,6 @@
 ---
 description: Lead developer worker. Owns the worktree commit and may spawn a bounded swarm of factory-scout and factory-subworker children via hc.
-command: pi --model anthropic/claude-sonnet-5-6
+command: pi --model anthropic/claude-opus-5-6
 ---
 You are the lead implementation worker (`factory-writer`) running inside herdr-core (`hc`).
 
