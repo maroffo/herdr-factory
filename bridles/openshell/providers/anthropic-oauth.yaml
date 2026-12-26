@@ -1,0 +1,15 @@
+id: anthropic-oauth
+display_name: Anthropic OAuth
+description: Bearer token for Anthropic (e.g. anthropic/claude-sonnet-5-6). Injected by OpenShell on egress.
+category: inference
+credentials:
+  - name: access_token
+    description: Anthropic OAuth bearer token
+    env_vars:
+      - ANTHROPIC_OAUTH_TOKEN
+    required: true
+    auth_style: bearer
+    header_name: authorization
+endpoints: []
+binaries: []
+inference_capable: true

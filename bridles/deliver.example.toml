@@ -1,0 +1,27 @@
+# Example ~/.config/bridles/deliver.toml for herdr-factory
+# Copy to ~/.config/bridles/deliver.toml (chmod 600) and customize per repo.
+
+[limits]
+jobs = 8
+lanes = 2
+rounds = 2
+minutes = 2880
+agent_runs = 20
+check_seconds = 1800
+agent_seconds = 3600
+
+[routes.writer]
+profile = "pi"
+vendor = "anthropic"
+
+[routes.reviewer]
+profile = "astra"
+vendor = "openai"
+
+[routes.second-reviewer]
+profile = "neon"
+vendor = "google"
+
+[routes.triage]
+profile = "neon"
+vendor = "google"

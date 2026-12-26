@@ -1,0 +1,15 @@
+id: chatgpt-codex
+display_name: ChatGPT Codex
+description: Bearer token for ChatGPT Codex (e.g. astra/gpt-6.3-astra). Injected by OpenShell on egress.
+category: inference
+credentials:
+  - name: access_token
+    description: ChatGPT Codex OAuth access token
+    env_vars:
+      - CODEX_TOKEN
+    required: true
+    auth_style: bearer
+    header_name: authorization
+endpoints: []
+binaries: []
+inference_capable: true

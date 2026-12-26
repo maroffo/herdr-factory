@@ -1,0 +1,15 @@
+id: google-gemini
+display_name: Google Gemini
+description: API key for Google Gemini (e.g. google/gemini-4-neon). Injected by OpenShell on egress.
+category: inference
+credentials:
+  - name: api_key
+    description: Google Gemini API key
+    env_vars:
+      - GEMINI_API_KEY
+    required: true
+    auth_style: header
+    header_name: x-goog-api-key
+endpoints: []
+binaries: []
+inference_capable: true
