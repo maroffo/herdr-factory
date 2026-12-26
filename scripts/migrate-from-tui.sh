@@ -46,6 +46,10 @@ def parse_app_spaces():
             if sid and sname:
                 spaces_by_name[sname] = sid
             for tab in sp.get("tabs", []):
+                for term in tab.get("terminals", []):
+                    t = term.get("terminal")
+                    if t:
+                        shown_terminals.add(t)
                 for pane in tab.get("panes", []):
                     t = pane.get("terminal") or pane.get("terminal_id")
                     if t:
@@ -100,17 +104,23 @@ def unique_name(base, used, max_len=32):
     return candidate
 
 
-def adopt_hc_terminals(apply):
+def adopt_hc_terminals(apply, machine=None):
     if not app_is_open():
-        print("herdr-app is not running. Open Herdr.app first, then re-run --adopt-hc.", file=sys.stderr)
+        print("herdr-app is not running on this machine. Run --adopt-hc on the machine where Herdr.app is open.", file=sys.stderr)
         sys.exit(1)
     _, shown = parse_app_spaces()
     hc_data = run_json(["hc", "ls"])
-    unshown = [
-        t
-        for t in hc_data.get("terminals", [])
-        if t.get("state") == "live" and t.get("address") not in shown
-    ]
+    unshown = []
+    for t in hc_data.get("terminals", []):
+        if t.get("state") != "live":
+            continue
+        addr = t.get("address", "")
+        if addr in shown:
+            continue
+        if machine:
+            if not addr.startswith(f"{machine}/"):
+                continue
+        unshown.append(t)
     mode = "APPLY" if apply else "DRY-RUN"
     print(f"=== adopt-hc into herdr-app ({mode}) ===")
     print(f"Live hc terminals without a pane: {len(unshown)}")
@@ -151,6 +161,10 @@ def main():
         help="Adopt existing live `hc` terminals that have no pane into tabs in the open `herdr-app` window.",
     )
     parser.add_argument(
+        "--machine",
+        help="With --adopt-hc, only adopt terminals on this remote `hc` machine (e.g. betelgeuse).",
+    )
+    parser.add_argument(
         "--workspace",
         help="Filter by Herdr TUI workspace label or workspace_id (e.g. hikmaAI or w1W).",
     )
@@ -180,7 +194,7 @@ def main():
     args = parser.parse_args()
 
     if args.adopt_hc:
-        adopt_hc_terminals(args.apply)
+        adopt_hc_terminals(args.apply, machine=args.machine)
         return
 
     target = args.target
