@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Migrate active sessions from legacy Herdr TUI (`herdr`) into herdr-core (`hc`).
+"""Migrate active sessions from legacy Herdr TUI (`herdr`) into herdr-core / herdr-app.
 
 Default mode is --dry-run (read-only preview). Pass --apply to actually spawn
-matching terminals in `hc`.
+matching spaces/tabs in `herdr-app` (when open) or headless terminals in `hc`.
+
+Use --adopt-hc (--apply) to give tabs in `herdr-app` to live `hc` terminals
+that do not currently have a pane (e.g. spawned via `hc run --bg`).
 """
 
 import argparse
@@ -20,6 +23,46 @@ def run_json(cmd):
         msg = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
         raise RuntimeError(f"Command failed ({' '.join(cmd)}): {msg}")
     return json.loads(res.stdout)
+
+
+def app_is_open():
+    res = subprocess.run(["herdr-app", "status"], capture_output=True, text=True)
+    return res.returncode == 0
+
+
+def parse_app_spaces():
+    """Return (spaces_by_name, shown_terminals) from `herdr-app ls`."""
+    res = subprocess.run(["herdr-app", "ls"], capture_output=True, text=True)
+    if res.returncode != 0:
+        return {}, set()
+    text = res.stdout.strip()
+    spaces_by_name = {}
+    shown_terminals = set()
+    try:
+        data = json.loads(text)
+        for sp in data.get("spaces", []) if isinstance(data, dict) else data:
+            sid = sp.get("id") or sp.get("space_id")
+            sname = sp.get("name") or sp.get("title") or ""
+            if sid and sname:
+                spaces_by_name[sname] = sid
+            for tab in sp.get("tabs", []):
+                for pane in tab.get("panes", []):
+                    t = pane.get("terminal") or pane.get("terminal_id")
+                    if t:
+                        shown_terminals.add(t)
+                t = tab.get("terminal")
+                if t:
+                    shown_terminals.add(t)
+        return spaces_by_name, shown_terminals
+    except json.JSONDecodeError:
+        # Fallback parser for human-readable `herdr-app ls` output
+        for line in text.splitlines():
+            m = re.search(r"\b(s\d+)\b\s+([^\(\n]+)", line)
+            if m:
+                spaces_by_name[m.group(2).strip()] = m.group(1)
+            for tm in re.findall(r"\b(t\d+)\b", line):
+                shown_terminals.add(tm)
+        return spaces_by_name, shown_terminals
 
 
 def slugify(text, max_len=28):
@@ -40,7 +83,7 @@ def build_resume_argv(pane):
         return ["pi", "--session", sess] if sess else ["pi", "--continue"]
     if agent:
         return [agent]
-    return []  # plain default shell
+    return []
 
 
 def unique_name(base, used, max_len=32):
@@ -57,14 +100,55 @@ def unique_name(base, used, max_len=32):
     return candidate
 
 
+def adopt_hc_terminals(apply):
+    if not app_is_open():
+        print("herdr-app is not running. Open Herdr.app first, then re-run --adopt-hc.", file=sys.stderr)
+        sys.exit(1)
+    _, shown = parse_app_spaces()
+    hc_data = run_json(["hc", "ls"])
+    unshown = [
+        t
+        for t in hc_data.get("terminals", [])
+        if t.get("state") == "live" and t.get("address") not in shown
+    ]
+    mode = "APPLY" if apply else "DRY-RUN"
+    print(f"=== adopt-hc into herdr-app ({mode}) ===")
+    print(f"Live hc terminals without a pane: {len(unshown)}")
+    for t in unshown:
+        addr = t["address"]
+        label = t.get("name") or t.get("agent") or addr
+        cmd = ["herdr-app", "do", "terminal.keep", "--terminal", addr, "--place", "tab"]
+        print(f"  [{addr}] ({label}) -> new tab")
+        print(f"    $ {' '.join(shlex.quote(c) for c in cmd)}")
+        if apply:
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode == 0:
+                print("    [OK]  adopted as tab in herdr-app")
+            else:
+                print(f"    [ERR] {res.stderr.strip() or res.stdout.strip()}", file=sys.stderr)
+    if not apply and unshown:
+        print("\nDry-run only. Re-run with --adopt-hc --apply to open them as tabs in herdr-app.")
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="Migrate active sessions from Herdr TUI (`herdr`) to herdr-core (`hc`)."
+        description="Migrate active sessions from Herdr TUI (`herdr`) to herdr-app / herdr-core (`hc`)."
     )
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="Actually create the terminals in herdr-core (default is dry-run).",
+        help="Actually create the spaces/tabs/terminals (default is dry-run).",
+    )
+    parser.add_argument(
+        "--target",
+        choices=["auto", "app", "hc"],
+        default="auto",
+        help="Where to create sessions: 'app' (herdr-app spaces & tabs), 'hc' (headless herdr-core), or 'auto' (app if open, else hc).",
+    )
+    parser.add_argument(
+        "--adopt-hc",
+        action="store_true",
+        help="Adopt existing live `hc` terminals that have no pane into tabs in the open `herdr-app` window.",
     )
     parser.add_argument(
         "--workspace",
@@ -86,14 +170,25 @@ def main():
     parser.add_argument(
         "--include-working",
         action="store_true",
-        help="Include panes whose status is currently 'working' (skipped by default to avoid double-running an active turn).",
+        help="Include panes whose status is currently 'working' (skipped by default).",
     )
     parser.add_argument(
         "--close-source",
         action="store_true",
-        help="With --apply, close each migrated pane in Herdr TUI after spawning it in hc.",
+        help="With --apply, close each migrated pane in Herdr TUI after spawning it.",
     )
     args = parser.parse_args()
+
+    if args.adopt_hc:
+        adopt_hc_terminals(args.apply)
+        return
+
+    target = args.target
+    if target == "auto":
+        target = "app" if app_is_open() else "hc"
+    elif target == "app" and not app_is_open():
+        print("herdr-app is not running. Open Herdr.app or pass --target hc.", file=sys.stderr)
+        sys.exit(1)
 
     ws_data = run_json(["herdr", "workspace", "list"])
     ws_map = {
@@ -111,6 +206,8 @@ def main():
         }
     except Exception:
         used_names = set()
+
+    spaces_by_name, _ = parse_app_spaces() if target == "app" else ({}, set())
 
     plan = []
     skipped_working = 0
@@ -140,13 +237,9 @@ def main():
         role_slug = slugify(agent or "shell", 6)
         title_slug = slugify(title, 14)
         name = unique_name(f"{ws_slug}-{role_slug}-{title_slug}", used_names)
+        tab_name = f"{agent or 'shell'}: {title[:24]}" if title else (agent or "shell")
 
         resume_argv = build_resume_argv(p)
-        hc_cmd = ["hc", "run", "--bg", "--keep", "--name", name, "--cwd", cwd]
-        if resume_argv:
-            hc_cmd.append("--")
-            hc_cmd.extend(resume_argv)
-
         plan.append(
             {
                 "pane_id": pane_id,
@@ -154,30 +247,103 @@ def main():
                 "agent": agent or "shell",
                 "status": status,
                 "name": name,
+                "tab_name": tab_name,
                 "cwd": cwd,
-                "hc_cmd": hc_cmd,
+                "resume_argv": resume_argv,
             }
         )
 
     mode = "APPLY" if args.apply else "DRY-RUN"
-    print(f"=== migrate-from-tui ({mode}) ===")
+    print(f"=== migrate-from-tui ({mode}, target={target}) ===")
     print(f"Matched: {len(plan)} pane(s) | Skipped working: {skipped_working}")
     if not plan:
         return
 
+    created_spaces = dict(spaces_by_name)
+
     for item in plan:
-        cmd_str = " ".join(shlex.quote(c) for c in item["hc_cmd"])
+        if target == "app":
+            ws_name = "home" if item["workspace"] == "~" else item["workspace"]
+            argv_json = json.dumps(item["resume_argv"]) if item["resume_argv"] else None
+            if ws_name not in created_spaces:
+                cmd = [
+                    "herdr-app",
+                    "do",
+                    "space.new",
+                    "--name",
+                    ws_name,
+                    "--folder",
+                    item["cwd"],
+                    "--tab",
+                    item["tab_name"],
+                    "--focus",
+                    "false",
+                ]
+                if argv_json:
+                    cmd.extend(["--argv", argv_json])
+                is_new_space = True
+            else:
+                cmd = [
+                    "herdr-app",
+                    "do",
+                    "tab.new",
+                    "--space",
+                    created_spaces[ws_name],
+                    "--name",
+                    item["tab_name"],
+                    "--folder",
+                    item["cwd"],
+                    "--focus",
+                    "false",
+                ]
+                if argv_json:
+                    cmd.extend(["--argv", argv_json])
+                is_new_space = False
+        else:
+            cmd = [
+                "hc",
+                "run",
+                "--bg",
+                "--keep",
+                "--name",
+                item["name"],
+                "--cwd",
+                item["cwd"],
+            ]
+            if item["resume_argv"]:
+                cmd.append("--")
+                cmd.extend(item["resume_argv"])
+            is_new_space = False
+
+        cmd_str = " ".join(shlex.quote(c) for c in cmd)
         print(
-            f"  [{item['workspace']} / {item['pane_id']}] ({item['agent']}, {item['status']}) -> {item['name']}"
+            f"  [{item['workspace']} / {item['pane_id']}] ({item['agent']}, {item['status']}) -> {item['tab_name'] if target == 'app' else item['name']}"
         )
         print(f"    $ {cmd_str}")
+
+        if target == "app" and is_new_space and not args.apply:
+            created_spaces[ws_name] = f"<new-space:{ws_name}>"
+
         if args.apply:
-            res = subprocess.run(item["hc_cmd"], capture_output=True, text=True)
+            res = subprocess.run(cmd, capture_output=True, text=True)
             if res.returncode != 0:
                 err = res.stderr.strip() or res.stdout.strip()
                 print(f"    [ERR] {err}", file=sys.stderr)
                 continue
-            print("    [OK]  spawned in hc")
+            print(f"    [OK]  spawned in {target}")
+            if target == "app" and is_new_space:
+                # Refresh space IDs from herdr-app ls so subsequent tabs join the same space
+                refreshed, _ = parse_app_spaces()
+                if ws_name in refreshed:
+                    created_spaces[ws_name] = refreshed[ws_name]
+                else:
+                    try:
+                        out = json.loads(res.stdout)
+                        sid = out.get("space") or out.get("id")
+                        if sid:
+                            created_spaces[ws_name] = sid
+                    except Exception:
+                        pass
             if args.close_source:
                 close_res = subprocess.run(
                     ["herdr", "pane", "close", item["pane_id"]],
@@ -193,7 +359,9 @@ def main():
                     )
 
     if not args.apply:
-        print("\nDry-run only. Re-run with --apply (and optionally --workspace <name> or --close-source) to execute.")
+        print(
+            "\nDry-run only. Re-run with --apply (and optionally --workspace <name>, --target app|hc, or --close-source) to execute."
+        )
 
 
 if __name__ == "__main__":
