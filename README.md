@@ -33,7 +33,9 @@ herdr-factory/
 │   └── README.md                    # Integration guide for `hkai deliver`
 └── scripts/
     ├── install.sh                   # Symlinks hc templates and Pi skills
-    └── doctor.sh                    # Verifies pi, hc, herdr-app, and hkai
+    ├── doctor.sh                    # Verifies pi, hc, herdr-app, hkai, openshell
+    ├── worktree.sh                  # Manages isolated per-job git worktrees
+    └── migrate-from-tui.sh          # Migrates active Herdr TUI sessions into hc (dry-run by default)
 ```
 
 ## Quick start
