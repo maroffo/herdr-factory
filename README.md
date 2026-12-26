@@ -17,9 +17,11 @@ herdr-factory/
 ├── herdr-core/
 │   └── templates/                   # `hc` agent templates for Pi roles
 │       ├── factory-orchestrator.md
-│       ├── factory-writer.md
-│       ├── factory-reviewer.md
-│       └── factory-scout.md
+│       ├── factory-writer.md        # Lead dev (Anthropic) — can spawn swarm
+│       ├── factory-subworker.md     # Swarm slice worker (no commit, no children)
+│       ├── factory-reviewer.md      # Adversarial reviewer (OpenAI, read-only)
+│       ├── factory-judge.md         # Review auditor (Google Neon, read-only)
+│       └── factory-scout.md         # Fast read-only codebase scout
 ├── pi/
 │   └── skills/
 │       └── factory-orchestrate/

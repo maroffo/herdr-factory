@@ -26,11 +26,14 @@
                                 │
                                 ▼
 ┌────────────────────────────────────────────────────────────────────┐
-│  Agent Layer: Pi (`pi`)                                            │
-│  - `factory-orchestrator` : plans, delegates, waits, synthesizes   │
-│  - `factory-writer`       : edits & tests inside an isolated tree  │
-│  - `factory-reviewer`     : read-only, adversarial, evidence-first │
-│  - `factory-scout`        : read-only codebase research & triage   │
+│  Agent Layer: Pi (`pi`) — 3 core agents + writer swarm             │
+│  - `factory-orchestrator` : coordinates pipeline & human handoff   │
+│  - `factory-writer`       : lead dev (Anthropic); may spawn a      │
+│                             bounded swarm of `factory-scout` &     │
+│                             `factory-subworker` on disjoint files  │
+│  - `factory-reviewer`     : adversarial review (OpenAI, read-only) │
+│  - `factory-judge`        : review auditor (Google Neon, read-only)│
+│                             verifies review coherence & evidence   │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -63,9 +66,11 @@ Best for production changes where you want verifiable, auditable evidence before
 3. The `factory-orchestrator` dispatches a `factory-writer` terminal in `hc` pointed at that exact worktree and packet, waits for completion (`hc wait --children`), runs `hkai deliver submit`, and resumes `hkai deliver run <ID>`.
 4. Any human intervention is still live-attachable via `hc attach` or `herdr-app` *peek*, and is recorded via `hkai deliver note <ID> <CAUSE> "<why>"` so `hkai deliver tally` surfaces recurring friction.
 
-## Role separation rules
+## Role separation & swarm rules
 
-- **Writer** only touches files within its assigned scope/worktree and runs local checks before reporting back.
-- **Reviewer** is strictly read-only (`--exclude-tools edit,write`), assumes the change might be wrong, and only raises blockers backed by real file/line references or command output.
-- **Scout** is strictly read-only (`--exclude-tools edit,write`) and answers narrow factual questions about the codebase.
-- **Orchestrator** coordinates, delegates, and waits — it avoids doing heavy implementation directly when workers can run in parallel.
+- **Writer (`factory-writer`, Anthropic)** owns the worktree, runs final checks, and is the **only** agent that commits. For larger tasks, it may spawn a bounded swarm (depth = 1) of:
+  - `factory-scout` (read-only research/triage)
+  - `factory-subworker` (edits restricted to **disjoint** file slices; never commits, never spawns children)
+- **Reviewer (`factory-reviewer`, OpenAI)** is strictly read-only (`--exclude-tools edit,write`), assumes the change might be wrong, and only raises blockers backed by real file/line references or command output.
+- **Review Judge (`factory-judge`, Google Gemini 4 Neon)** is strictly read-only (`--exclude-tools edit,write`) and audits the reviewer's verdict against the actual diff, requirements, and check evidence (`CONFIRMED_APPROVE`, `CONFIRMED_BLOCK`, or `DISPUTED`).
+- **Orchestrator (`factory-orchestrator`)** coordinates, delegates, and waits — it avoids doing heavy implementation directly when workers can run in parallel.

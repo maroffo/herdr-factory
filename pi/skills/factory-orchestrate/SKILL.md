@@ -14,23 +14,29 @@ Run `hc --skill` once per session to load the exact CLI reference bundled with t
 
 Never let an agent bypass Bridles gates when running in Bridles mode.
 
-## Interactive workflow (`hc`)
+## Interactive workflow (`hc`) — 3-agent pipeline + writer swarm
 
-1. Ensure each parallel writer has its own isolated git worktree (`git worktree add ...`). Never run two writers in the same working directory.
-2. Optionally dispatch one or more `factory-scout` workers first to gather exact file/line context:
-   ```sh
-   hc run --bg --name scout-<topic> --cwd <repo> factory-scout "<narrow question>"
-   ```
-3. Dispatch each implementation task with explicit scope and acceptance checks:
+Every change runs through **3 distinct roles on 3 distinct vendors**:
+
+1. Ensure each parallel job has its own isolated git worktree (`./scripts/worktree.sh create <job-id>`). Never run two `factory-writer` agents in the same worktree.
+2. **Develop (`factory-writer`, Anthropic)** — dispatch the lead developer with explicit scope and acceptance checks. For larger tasks, `factory-writer` may spawn its own bounded swarm of `factory-scout` (read-only) and `factory-subworker` (disjoint files, no commits) children via `hc`, then integrate, verify, and commit:
    ```sh
    hc run --bg --name <job>-writer --cwd <worktree> factory-writer "<goal, allowed files, required checks>"
    ```
-4. Wait for child workers (`hc wait --children`) and read their output (`hc read <name> --lines 120`).
-5. Before presenting work to the human, dispatch an independent read-only review:
+3. Wait for the writer (`hc wait --children`) and read its summary (`hc read <job>-writer --lines 120`).
+4. **Review (`factory-reviewer`, OpenAI, read-only)** — dispatch an independent adversarial review of the committed diff:
    ```sh
    hc run --bg --name <job>-reviewer --cwd <worktree> factory-reviewer "Review the diff against <base>. Verify checks and cite file:line evidence for any blocker."
    ```
-6. If a worker reports `blocked` or needs a human decision, surface its `hc` name/address so the human can run `hc attach <name>` (or *peek* in `herdr-app`).
+5. **Audit the review (`factory-judge`, Google Gemini 4 Neon, read-only)** — pass the task goal, base ref, and the reviewer's verdict to `factory-judge` to verify that the review is coherent, evidence-backed, and complete:
+   ```sh
+   hc run --bg --name <job>-judge --cwd <worktree> factory-judge "Audit the review of <base>..HEAD against the task requirements. Reviewer output: <summary>. Return CONFIRMED_APPROVE, CONFIRMED_BLOCK, or DISPUTED."
+   ```
+6. Handle the judge's verdict:
+   - `CONFIRMED_APPROVE` → ready for human handoff / PR.
+   - `CONFIRMED_BLOCK` → send ONLY the verified blockers back to `factory-writer` for another round.
+   - `DISPUTED` → request a fresh review or escalate to the human.
+7. If any worker or swarm child reports `blocked` or needs a human decision, surface its `hc` name/address so the human can run `hc attach <name>` (or *peek* in `herdr-app`).
 
 ## Bridles workflow (`hkai deliver` + `hc`)
 
