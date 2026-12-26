@@ -28,6 +28,7 @@ check_bin hc "herdr-core" yes
 check_bin git "git" yes
 check_bin gh "gh" no
 check_bin hkai "hikma-bridles" no
+check_bin openshell "openshell" no
 
 if [ -d "$HOME/Applications/Herdr.app" ] || [ -d "/Applications/Herdr.app" ]; then
   printf "[OK]   %-14s installed\n" "herdr-app"
