@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 const cli = join(homedir(), '.local/bin/factory');
 const views = ['scan','prs','reviews','backlog'];
-const actions = ['start','status','check','inspect','open','resume','pause','stop','help',...views];
+const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles',...views];
+const scopeHint = 'OWNER/REPO, org:ORG or project:ORG/NUMBER';
 const here = `This machine (${hostname().split('.')[0]})`;
 type Worker = {address:string; name:string; status:string; template:string; turn:number; cwd:string; where?:string; children:string[]; created:number};
 type Snapshot = {workers:Worker[]; machines:{name:string; state:string}[]};
@@ -38,16 +39,17 @@ export default function factory(pi: ExtensionAPI) {
     const pickHost = async () => ui.select('Execution host', [here,...(await snapshot()).machines.filter(m=>m.state==='connected').map(m=>m.name)]);
     try {
       let [action = '', tail = ''] = raw.trim().split(/\s+(.*)/s);
-      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO · inspect/open/resume/pause/stop name or address','info');
+      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · bridles · inspect/open/resume/pause/stop name or address','info');
       if (!action) {
         while (true) {
           const {workers, machines} = await snapshot();
           const entries = workers.map(label);
           const choice = await ui.select(`Factory · ${hostname().split('.')[0]}${machines.map(m=>` · ${m.name}: ${m.state}`).join('')}`,
-            ['+ New task', 'GitHub discovery (read-only)', 'Check providers', 'Refresh', ...entries]);
+            ['+ New task', 'GitHub discovery (read-only)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
           if (!choice) return;
           if (choice === 'Refresh') continue;
           if (choice === '+ New task') { action = 'start'; break; }
+          if (choice === 'Bridles status (local)') { action = 'bridles'; break; }
           if (choice === 'GitHub discovery (read-only)') {
             const view = await ui.select('Shadow report',views);
             if (!view || !views.includes(view)) continue;
@@ -67,10 +69,14 @@ export default function factory(pi: ExtensionAPI) {
           break;
         }
       }
+      if (action === 'bridles') {
+        if (tail) throw Error('Usage: /factory bridles (local controller only)');
+        return ui.notify(await exec(cli,['bridles']),'info');
+      }
       if (views.includes(action)) {
-        const repo = tail || await ui.input('GitHub repository (read-only)', 'OWNER/REPO');
+        const repo = tail || await ui.input('GitHub scope (read-only)', scopeHint);
         if (!repo) return;
-        if (!/^[\w-]+\/[\w.-]+$/.test(repo)) throw Error('Expected OWNER/REPO');
+        if (!/^(?:[\w-]+\/[\w.-]+|org:[a-zA-Z0-9-]+|project:[a-zA-Z0-9-]+\/[1-9]\d*)$/.test(repo)) throw Error(`Expected ${scopeHint}`);
         const lines = (await exec(cli,[action,repo])).split('\n');
         const suffix = lines.length > 16 ? [`… ${lines.length-16} more. Run factory ${action} ${repo} in a shell for all results.`] : [];
         return ui.notify([...lines.slice(0,16),...suffix].join('\n'),'info');

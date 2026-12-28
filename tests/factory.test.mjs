@@ -32,6 +32,11 @@ test('shadow views never launch a worker',async()=>{
   for(const view of ['scan','prs','reviews','backlog'])
     assert.deepEqual(await invoke(`${view} example/repo`),[[view,'example/repo']]);
 });
+test('organization, project and controller views are read-only commands',async()=>{
+  assert.deepEqual(await invoke('scan org:example'),[['scan','org:example']]);
+  assert.deepEqual(await invoke('backlog project:example/23'),[['backlog','project:example/23']]);
+  assert.deepEqual(await invoke('bridles'),[['bridles']]);
+});
 test('dashboard inspection does not send anything',async()=>{
   assert.deepEqual(await invoke(''),[['status','--json'],['inspect','--','host/t1']]);
 });

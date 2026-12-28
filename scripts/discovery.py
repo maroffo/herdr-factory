@@ -1,4 +1,4 @@
-"""One-repository GitHub shadow discovery. No model calls, writes or checkout."""
+"""GitHub shadow discovery. No model calls, writes or checkout."""
 import json
 import re
 import subprocess
@@ -6,6 +6,7 @@ import subprocess
 
 PR_FIELDS = '''
   author { __typename login } isDraft headRefOid baseRefOid mergeable reviewDecision
+  headRepository { id } headRefName baseRefName
   reviewRequests(first:50) { pageInfo { hasNextPage } nodes { requestedReviewer { __typename ... on User { login } } } }
   reviews(first:50) { pageInfo { hasNextPage } nodes { author { login } commit { oid } state } }
   reviewThreads(first:50) { pageInfo { hasNextPage } nodes { isResolved } }
@@ -13,6 +14,7 @@ PR_FIELDS = '''
 '''
 ISSUE_FIELDS = '''
   updatedAt assignees(first:1) { totalCount }
+  blockedBy(first:25) { totalCount nodes { state } }
   closedByPullRequestsReferences(first:1) { totalCount }
 '''
 
@@ -27,11 +29,14 @@ def fetch(repo, connection):
         }
       }
     }''' % (connection, fields)
+    return pages(query, ['-f','owner='+owner,'-f','name='+name], ('repository',), connection, repo)
+
+
+def pages(query, variables, path, connection, repo=None):
     cursor = expected = repo_id = None
     nodes = {}
     while True:
-        args = ['gh','api','graphql','--hostname','github.com','-f','query='+query,
-                '-f','owner='+owner,'-f','name='+name]
+        args = ['gh','api','graphql','--hostname','github.com','-f','query='+query,*variables]
         if cursor:
             args += ['-f','after='+cursor]
         p = subprocess.run(args,capture_output=True,text=True,timeout=20)
@@ -40,8 +45,10 @@ def fetch(repo, connection):
         page = json.loads(p.stdout)
         if page.get('errors'):
             raise ValueError('Partial response')
-        repository = page['data']['repository']
-        if repository['nameWithOwner'].lower() != repo.lower() or not repository['id']:
+        repository = page['data']
+        for field in path:
+            repository = repository[field]
+        if not repository['id'] or (repo and repository['nameWithOwner'].lower() != repo.lower()):
             raise ValueError('Repository changed')
         chunk = repository[connection]
         if repo_id is None:
@@ -50,6 +57,8 @@ def fetch(repo, connection):
             raise ValueError('Inventory changed')
         before = len(nodes)
         for item in chunk['nodes']:
+            if not item['id']:
+                raise ValueError('Missing node identity')
             old = nodes.setdefault(item['id'],item)
             if old != item:
                 raise ValueError('Revision changed')
@@ -117,6 +126,10 @@ def classify_pr(pr, user):
 
 def classify_issue(issue):
     reasons = []
+    blocked = issue.get('blockedBy')
+    if not blocked or blocked['totalCount'] != len(blocked['nodes']) or any(
+            n['state'] != 'CLOSED' for n in blocked['nodes']):
+        reasons.append('open blocker or incomplete dependency coverage')
     if issue['assignees']['totalCount'] != 0:
         reasons.append('assigned or unknown owner')
     if issue['closedByPullRequestsReferences']['totalCount'] != 0:
@@ -126,38 +139,143 @@ def classify_issue(issue):
                 reasons=reasons or ['triage needed: ownership, scope, dependencies and E2E criteria'])
 
 
-def scan(repo, view, user):
-    if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+',repo) or not re.fullmatch(r'[A-Za-z0-9-]+',user):
-        raise ValueError('Invalid repository or login')
+def classify_repo(identity, repo, prs, issues, view, user):
+    # Branch names alone are not identities: ignore fork branches and self edges.
+    heads = {}
+    for pr in prs:
+        if (pr.get('headRepository') or {}).get('id') == identity and pr.get('headRefName'):
+            heads.setdefault(pr['headRefName'], []).append(pr['number'])
     items = []
-    repository = None
+    for pr in prs:
+        row = classify_pr(pr,user.lower())
+        if not row or view not in ('scan', row['view']):
+            continue
+        parents = sorted(n for n in heads.get(pr.get('baseRefName'), []) if n != pr['number'])
+        row['possible_parents'] = parents
+        if parents and row['view'] == 'prs':
+            row['reasons'].append('check stacked base: ' + ', '.join(f'#{n}' for n in parents))
+        items.append(row)
+    items.extend(map(classify_issue,issues))
+    return [dict(row,repo=repo,repository_id=identity) for row in items]
+
+
+def scan_repo(repo, view, user, identity=None):
+    prs, issues = [], []
     if view != 'backlog':
-        repository, prs = fetch(repo,'pullRequests')
-        for pr in prs:
-            row = classify_pr(pr,user.lower())
-            if row and view in ('scan',row['view']):
-                items.append(row)
-    if view in ('scan','backlog'):
-        identity, issues = fetch(repo,'issues')
-        if repository and repository != identity:
+        found, prs = fetch(repo,'pullRequests')
+        if identity and identity != found:
             raise ValueError('Repository changed')
-        repository = identity
-        items.extend(map(classify_issue,issues))
-    return dict(mode='shadow',repo=repo,repository_id=repository,user=user,
-                items=sorted(items,key=lambda r:(r['view'],r['number'])))
+        identity = found
+    if view in ('scan','backlog'):
+        found, issues = fetch(repo,'issues')
+        if identity and identity != found:
+            raise ValueError('Repository changed')
+        identity = found
+    return identity, classify_repo(identity,repo,prs,issues,view,user)
+
+
+def scan_org(owner, view, user):
+    query = '''query($owner:String!, $after:String) {
+      organization(login:$owner) { id repositories(first:50, after:$after, isArchived:false,
+        orderBy:{field:NAME,direction:ASC}) {
+        totalCount pageInfo { hasNextPage endCursor } nodes { id nameWithOwner }
+      } }
+    }'''
+    identity, repos = pages(query,['-f','owner='+owner],('organization',),'repositories')
+    if len(repos) > 30:
+        raise ValueError('Organization exceeds scan budget')
+    items = []
+    for repo in repos:
+        name = repo['nameWithOwner']
+        if name.split('/')[0].lower() != owner.lower():
+            raise ValueError('Organization mismatch')
+        items.extend(scan_repo(name,view,user,repo['id'])[1])
+    return identity, items, {'visible_repositories':len(repos)}
+
+
+def scan_project(owner, number, view, user):
+    fragments = ''
+    if view != 'backlog':
+        fragments += ' ... on PullRequest { ' + PR_FIELDS + ' }'
+    if view in ('scan','backlog'):
+        fragments += ' ... on Issue { ' + ISSUE_FIELDS + ' }'
+    query = '''query($owner:String!, $number:Int!, $after:String) {
+      organization(login:$owner) { projectV2(number:$number) { id items(first:25, after:$after) {
+        totalCount pageInfo { hasNextPage endCursor }
+        nodes { id isArchived content { __typename
+          ... on PullRequest { id number state repository { id nameWithOwner isArchived } }
+          ... on Issue { id number state repository { id nameWithOwner isArchived } }
+          %s
+        } }
+      } } }
+    }''' % fragments
+    identity, entries = pages(query,['-f','owner='+owner,'-F','number='+number],
+                              ('organization','projectV2'),'items')
+    groups, seen = {}, {}
+    for entry in entries:
+        if entry['isArchived'] is True:
+            continue
+        if entry['isArchived'] is not False:
+            raise ValueError('Project item visibility unknown')
+        node = entry['content']
+        if not node:
+            raise ValueError('Project item inaccessible')
+        kind = node['__typename']
+        if kind == 'DraftIssue':
+            continue
+        if kind not in ('PullRequest','Issue') or not node['id'] or not node['repository']['id']:
+            raise ValueError('Unknown project content')
+        if seen.setdefault(node['id'],node) != node:
+            raise ValueError('Project content changed')
+    for node in seen.values():
+        repo = node['repository']
+        if node['state'] != 'OPEN' or repo['isArchived']:
+            continue
+        prs, issues = groups.setdefault((repo['id'],repo['nameWithOwner']), ([],[]))
+        if node['__typename'] == 'PullRequest' and view != 'backlog':
+            prs.append(node)
+        elif node['__typename'] == 'Issue' and view in ('scan','backlog'):
+            issues.append(node)
+    items = []
+    for (rid, name), (prs, issues) in groups.items():
+        items.extend(classify_repo(rid,name,prs,issues,view,user))
+    return identity, items, {'project_items':len(entries),'dependency_scope':'visible project items only'}
+
+
+def scan(repo, view, user):
+    if not re.fullmatch(r'[A-Za-z0-9-]+',user):
+        raise ValueError('Invalid login')
+    report = dict(mode='shadow',repo=repo,user=user)
+    if re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+',repo):
+        report['repository_id'], items = scan_repo(repo,view,user)
+    elif re.fullmatch(r'org:[A-Za-z0-9-]+',repo):
+        report['organization_id'], items, report['coverage'] = scan_org(repo[4:],view,user)
+    elif re.fullmatch(r'project:[A-Za-z0-9-]+/[1-9][0-9]*',repo):
+        owner,number = repo[8:].split('/')
+        report['project_id'], items, report['coverage'] = scan_project(owner,number,view,user)
+    else:
+        raise ValueError('Invalid scope')
+    report['items'] = sorted(items,key=lambda r:(r['repo'],r['view'],r['number']))
+    return report
 
 
 def run(args):
     try:
         report = scan(args.repo,args.command,args.user)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, subprocess.TimeoutExpired):
-        raise SystemExit('HOLD: no reliable snapshot. Check OWNER/REPO, gh access, pagination and GitHub availability.')
+        raise SystemExit('HOLD: no reliable snapshot. Check scope, gh permissions, pagination and the 30-repository org limit.')
     if args.json:
         print(json.dumps(report,sort_keys=True))
         return
-    print(f"SHADOW · {args.repo} · @{args.user} · {len(report['items'])} items · no writes")
+    coverage = report.get('coverage',{})
+    scope = ''
+    if 'project_items' in coverage:
+        scope = f" · {coverage['project_items']} project entries (project-only dependencies)"
+    if 'visible_repositories' in coverage:
+        scope = f" · {coverage['visible_repositories']} visible repositories"
+    print(f"SHADOW · {args.repo} · @{args.user}{scope} · {len(report['items'])} items · no writes")
     for r in report['items']:
         detail = ''
         if 'head' in r:
             detail = f" · {r['head'][:8]} · CI {r['ci']} · threads {r['unresolved']}{'+' if r['partial_threads'] else ''} · E2E {r['e2e']}"
-        print(f"{r['view']} #{r['number']} · {r['decision']}{detail} · {'; '.join(r['reasons'])}")
+        print(f"{r['view']} {r['repo']}#{r['number']} · {r['decision']}{detail} · {'; '.join(r['reasons'])}")

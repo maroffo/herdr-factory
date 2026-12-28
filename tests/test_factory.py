@@ -33,6 +33,21 @@ class FactoryTest(unittest.TestCase):
             main()
         return out.getvalue()
 
+    def test_bridles_whitelists_status_fields_only(self):
+        data = '{"jobs":[{"id":"demo","state":"blocked","goal":"private"}],"waiting_events":0}'
+        with patch('subprocess.run',return_value=Mock(stdout=data)) as run:
+            output = self.call('bridles','--json')
+            self.assertEqual(run.call_args.args[0],['hkai','deliver','status','--json'])
+        self.assertIn('UNVERIFIED',output)
+        self.assertIn('demo',output)
+        self.assertNotIn('private',output)
+        self.assertFalse(self.actions)
+
+    def test_bridles_missing_no_fallback(self):
+        with patch('subprocess.run',side_effect=FileNotFoundError), self.assertRaisesRegex(SystemExit,'HOLD'):
+            self.call('bridles')
+        self.assertFalse(self.actions)
+
     def test_select_only_orchestrator(self):
         self.assertIn('remote/t1', self.call('inspect','kpi'))
         self.rows.append(dict(root,address='other/t1'))

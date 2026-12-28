@@ -150,14 +150,39 @@ def start(args, rows):
         print(f'Desktop sync requested ({tabs}); check Herdr App or use /factory open {name}.')
 
 
+def bridles_status(as_json):
+    # A local observation is not a repository/PR ownership lookup.
+    try:
+        p = subprocess.run(['hkai','deliver','status','--json'], capture_output=True,
+                           text=True, timeout=15, check=True)
+        jobs = json.loads(p.stdout)['jobs']
+        if not isinstance(jobs,list):
+            raise ValueError('Unexpected jobs')
+        rows = []
+        for job in jobs:
+            row = {k:job[k] for k in ('id','state')}
+            if not all(isinstance(v,str) and v.isprintable() and v for v in row.values()):
+                raise ValueError('Invalid job identity')
+            rows.append(row)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        sys.exit('HOLD: local Bridles controller unavailable or incompatible. No fallback.')
+    if as_json:
+        print(json.dumps(dict(scope='local', ownership='UNVERIFIED', jobs=rows)))
+    else:
+        print(f'Bridles · local controller only · {len(rows)} jobs · ownership UNVERIFIED')
+        for row in rows:
+            print(row['id'],row['state'])
+
+
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('status').add_argument('--json', action='store_true')
     commands.add_parser('check').add_argument('--on')
+    commands.add_parser('bridles',help='Read local controller status only').add_argument('--json',action='store_true')
     for view in ('scan','prs','reviews','backlog'):
         discovery = commands.add_parser(view, help='Read-only GitHub shadow report')
-        discovery.add_argument('repo', metavar='OWNER/REPO')
+        discovery.add_argument('repo', metavar='OWNER/REPO|org:ORG|project:ORG/NUMBER')
         discovery.add_argument('--user', default=os.environ.get('FACTORY_GITHUB_USER','maroffo'))
         discovery.add_argument('--json', action='store_true')
     run = commands.add_parser('start', aliases=['run'])
@@ -178,6 +203,8 @@ def main():
         if action == 'resume':
             p.add_argument('message')
     args = parser.parse_args()
+    if args.command == 'bridles':
+        return bridles_status(args.json)
     if hasattr(args, 'repo'):
         path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'discovery.py')
         return runpy.run_path(path)['run'](args)

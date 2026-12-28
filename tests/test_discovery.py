@@ -54,10 +54,49 @@ class Shadow(unittest.TestCase):
 
     def test_issue_triage(self):
         issue = dict(id='I',number=3,updatedAt='time',assignees=dict(totalCount=0),
+                     blockedBy=dict(totalCount=0,nodes=[]),
                      closedByPullRequestsReferences=dict(totalCount=0))
         self.assertEqual(api['classify_issue'](issue)['decision'],'OBSERVE')
+        for blocked in (dict(totalCount=1,nodes=[]),dict(totalCount=1,nodes=[dict(state='OPEN')])):
+            self.assertEqual(api['classify_issue'](dict(issue,blockedBy=blocked))['decision'],'HOLD')
         for field in ('assignees','closedByPullRequestsReferences'):
             self.assertEqual(api['classify_issue'](dict(issue,**{field:dict(totalCount=1)}))['decision'],'HOLD')
+
+    def test_branch_dependencies_include_unrequested_base_but_not_fork(self):
+        child = dict(pr('user'),baseRefName='topic')
+        parent = dict(pr(request='Team'),number=2,id='P2',headRefName='topic',headRepository={'id':'R'})
+        fork = dict(parent,number=3,id='P3',headRepository={'id':'FORK'})
+        rows = api['classify_repo']('R','owner/repo',[child,parent,fork],[],'prs','user')
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['possible_parents'],[2])
+        self.assertEqual(rows[0]['decision'],'HOLD')
+
+    def test_project_pagination_and_duplicate_contents(self):
+        repo = dict(id='R',nameWithOwner='owner/repo',isArchived=False)
+        item = dict(pr('user'),__typename='PullRequest',repository=repo,state='OPEN')
+        def project(entries,more):
+            nodes = [dict(id=str(n),isArchived=False,content=node) for n,node in entries]
+            project = dict(id='project',items=dict(connection(*nodes,more=more),totalCount=4))
+            data = dict(organization=dict(projectV2=project))
+            return Mock(stdout=json.dumps(dict(data=data)),returncode=0)
+        pages = [project([(1,item),(2,dict(__typename='DraftIssue'))],True),
+                 project([(3,item),(4,dict(item,id='P2',state='CLOSED'))],False)]
+        with patch('subprocess.run',side_effect=pages):
+            result = scan('project:owner/2','scan','user')
+        self.assertEqual([x['id'] for x in result['items']],['P1'])
+        self.assertEqual(result['coverage']['project_items'],4)
+
+    def test_hidden_project_item_stops(self):
+        data = ('project',[dict(isArchived=False,content=None)])
+        with patch.dict(scan.__globals__,pages=Mock(return_value=data)), self.assertRaises(ValueError):
+            scan('project:owner/1','scan','user')
+
+    def test_organization_fails_on_repository_change_or_budget(self):
+        repo = dict(id='old',nameWithOwner='owner/repo')
+        with patch.dict(scan.__globals__,pages=Mock(side_effect=[('org',[repo]),('new',[])])), self.assertRaises(ValueError):
+            scan('org:owner','prs','user')
+        with patch.dict(scan.__globals__,pages=Mock(return_value=('org',[repo]*31))), self.assertRaises(ValueError):
+            scan('org:owner','scan','user')
 
     def test_paginated_read_only_and_deterministic(self):
         a, b = pr(), dict(pr(),id='P2',number=2)
