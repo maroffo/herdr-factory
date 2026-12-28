@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const cli = join(homedir(), '.local/bin/factory');
 const views = ['scan','prs','reviews','backlog'];
-const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa','loops','trial',...views];
+const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa','loops','trial','lab',...views];
 const scopeHint = 'OWNER/REPO, org:ORG or project:ORG/NUMBER';
 const here = `This machine (${hostname().split('.')[0]})`;
 type Worker = {address:string; name:string; status:string; template:string; turn:number; cwd:string; where?:string; children:string[]; created:number};
@@ -30,7 +30,8 @@ export default function factory(pi: ExtensionAPI) {
     if (!ctx.hasUI) throw Error('Use the factory CLI in non-interactive mode.');
     const ui = ctx.ui;
     async function exec(command:string, args:string[]) {
-      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:['loops','trial'].includes(args[0]) ? 600000 : args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:args[0]==='lab' ? 1200000 : ['loops','trial'].includes(args[0]) ? 600000 : args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      if ((p.killed || p.truncated) && args[0]==='lab') throw Error('Lab interrupted. Reconcile the private journal before any retry.');
       if ((p.killed || p.truncated) && args[0]==='trial') throw Error('Trial interrupted. Inspect pending receipt and container cleanup before retrying.');
       if ((p.killed || p.truncated) && args[0]==='loops') throw Error('Scheduler interrupted. Check /factory loops status before retrying.');
       if ((p.killed || p.truncated) && args[0]==='qa') throw Error('QA outcome unknown. Check the target and pending intent before retrying.');
@@ -46,19 +47,20 @@ export default function factory(pi: ExtensionAPI) {
     const pickHost = async () => ui.select('Execution host', [here,...(await snapshot()).machines.filter(m=>m.state==='connected').map(m=>m.name)]);
     try {
       let [action = '', tail = ''] = raw.trim().split(/\s+(.*)/s);
-      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|patch|stop|go · trial plan|run|status|preflight KEY · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
+      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|patch|stop|go · trial plan|run|status|preflight KEY · lab status|run · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
       if (!action) {
         while (true) {
           const {workers, machines} = await snapshot();
           const entries = workers.map(label);
           const choice = await ui.select(`Factory · ${hostname().split('.')[0]}${machines.map(m=>` · ${m.name}: ${m.state}`).join('')}`,
-            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Automation loops (local)', 'Patch trial (local)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
+            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Automation loops (local)', 'Patch trial (local)', 'Delivery lab (synthetic)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
           if (!choice) return;
           if (choice === 'Refresh') continue;
           if (choice === '+ New task') { action = 'start'; break; }
           if (choice === 'Patch trial (local)') { action = 'trial'; break; }
           if (choice === 'Automation loops (local)') { action = 'loops'; break; }
           if (choice === 'QA evidence (local)') { action = 'qa'; break; }
+          if (choice === 'Delivery lab (synthetic)') { action = 'lab'; break; }
           if (choice === 'Bridles status (local)') { action = 'bridles'; break; }
           if (choice === 'GitHub discovery (read-only)') {
             const view = await ui.select('Shadow report',views);
@@ -153,6 +155,12 @@ export default function factory(pi: ExtensionAPI) {
           args.push(id);
         }
         return ui.notify(await exec(cli,[...args,'--plan-hash',spec.plan_hash]),'info');
+      }
+      if (action === 'lab') {
+        const op = tail || 'status';
+        if (!['status','run'].includes(op)) throw Error('Usage: /factory lab status|run');
+        if (op==='run' && !await ui.confirm('Supervised Bridles lab', 'Run a fixed synthetic repository through local host checks, a paid sandbox reviewer, local fast-forward, confirmation and close? No GitHub publication.')) return;
+        return ui.notify(await exec(cli,op==='run'?['lab','run','--synthetic']:['lab','status']),'info');
       }
       if (action === 'bridles') {
         if (tail) throw Error('Usage: /factory bridles (local controller only)');

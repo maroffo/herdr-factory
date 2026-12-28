@@ -38,6 +38,11 @@ test('organization, project and controller views are read-only commands',async()
   assert.deepEqual(await invoke('backlog project:example/23'),[['backlog','project:example/23']]);
   assert.deepEqual(await invoke('bridles'),[['bridles']]);
 });
+test('lab is read-only by default and requires confirmation for a synthetic run',async()=>{
+  assert.deepEqual(await invoke('lab'),[['lab','status']]);
+  assert.deepEqual(await invoke('lab run',false),[]);
+  assert.deepEqual(await invoke('lab run'),[['lab','run','--synthetic']]);
+});
 test('trial execution and offline preflight confirm separate digests',async()=>{
   const key='a'.repeat(24);
   for(const [op,hex] of [['run','b'],['preflight','c']]) {

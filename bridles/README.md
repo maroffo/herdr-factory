@@ -33,7 +33,27 @@ For this repository, the delivery owner can include the following **test** in an
 {"name":"factory-cli-journeys","kind":"test","cmd":"python3 -I -B scripts/qa_cli.py","timeout":30}
 ```
 
-This is a check fragment, not a complete brief or a protected acceptance oracle. Bridles must run and record the check itself. Never weaken a required acceptance check, import a host receipt as proof, mount operator state into a sandbox or mutate an admitted brief. For application QA the owner defines the relevant cases, environment and controls separately. No end-to-end `hkai deliver` run is claimed here.
+This is a check fragment, not a complete brief or a protected acceptance oracle. Bridles must run and record the check itself. Never weaken a required acceptance check, import a host receipt as proof, mount operator state into a sandbox or mutate an admitted brief. For application QA the owner defines the relevant cases, environment and controls separately. See the separate synthetic qualification below; it does not qualify this check fragment or a real repository.
+
+## Supervised delivery lab
+
+`/factory lab` and `factory lab status` inspect **historical** local evidence. `NOT_RUN` means no lab directory. To perform the one-shot exercise on a trusted controller, explicitly confirm `/factory lab run` or use `factory lab run --synthetic`. This may incur model charges. Use an installed, trusted `hkai`, approved local Bridles configuration and working OpenShell reviewer route. The lab uses the standard home configuration, not an alternate XDG profile. It is not started by installation, tests or a scheduler.
+
+The only input is a fixed synthetic arithmetic regression. The lab creates `~/.local/state/herdr-factory/delivery-lab-v1/` exclusively, initializes a local Git repository with no remotes, and sets `BRIDLES_DELIVER` to the separate `deliver/` store inside it. No repository path, user patch, brief, command, GitHub token or publication target is accepted. A supervised job runs the fixed test commands **on the host**; the reviewer runs through the configured sandbox. Never substitute untrusted inputs. The factory stop flag, the lab's own stops and global stop files in the standard or caller-selected Bridles store block new lab subprocesses, not in-flight work. Other stores' jobs remain separate.
+
+1. Admit one supervised brief, verify one lease and use only its manual generation-1 worktree. Submit the fixed correction and a new regression test.
+2. Require the exact candidate and brief on the red/green proof, secrets scan, unit check, acceptance check with positive and negative controls, reviewer approval and handoff. Inspect the acceptance packet and handoff digest. Run the same job again and require an unchanged journal.
+3. Fast-forward **only the synthetic source** to the approved commit, run its tests there and use that locally served CLI revision as the confirmation target. Require a passing symptom recheck and closure, including worktree removal. Bridles records a `hold` reservation for `confirm` before its result; this is not a second review.
+
+`QUALIFIED_LOCAL_SYNTHETIC` is a historical observation of the closed lab journal and evidence files, not a signed attestation, a current gateway health check, a deployment or permission to operate on other repos. The local artifacts are operator-controlled. The lab neither opens a PR nor exercises protected admission, hosted CI, merge queues, release deployment or production checks. It is separate from the private patch trial.
+
+Any existing lab directory prevents another run. If interrupted or on `HOLD`, inspect the private journal, reconcile any running agent and check the lab store explicitly:
+
+```sh
+BRIDLES_DELIVER="$HOME/.local/state/herdr-factory/delivery-lab-v1/deliver" hkai deliver status --json
+```
+
+Do not re-submit a candidate or start another controller to clear a hold. Preserve the store and original paths for recovery. The lab expects the tested journal schema and fails closed on unknown event sequences.
 
 ## Future extension (optional)
 
