@@ -45,7 +45,7 @@ export default function factory(pi: ExtensionAPI) {
     const pickHost = async () => ui.select('Execution host', [here,...(await snapshot()).machines.filter(m=>m.state==='connected').map(m=>m.name)]);
     try {
       let [action = '', tail = ''] = raw.trim().split(/\s+(.*)/s);
-      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|stop|go · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
+      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|patch|stop|go · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
       if (!action) {
         while (true) {
           const {workers, machines} = await snapshot();
@@ -78,12 +78,21 @@ export default function factory(pi: ExtensionAPI) {
         }
       }
       if (action === 'loops') {
-        const ops = ['status','tick','approve','stop','go'];
+        const ops = ['status','tick','approve','patch','stop','go'];
         const [op,key,extra] = tail ? tail.split(/\s+/) : [await ui.select('Analysis scheduler on this host',ops)];
         if (!op) return;
-        if (!ops.includes(op) || extra || (op!=='approve' && key)) throw Error('Usage: /factory loops status|tick|approve KEY|stop|go');
+        if (!ops.includes(op) || extra || (!['approve','patch'].includes(op) && key)) throw Error('Usage: /factory loops status|tick|approve KEY|patch TOKEN|stop|go');
         const args = ['loops',op];
         let prompt = '';
+        if (op==='patch') {
+          const report = JSON.parse(await exec(cli,['loops','status','--json']));
+          const lines = report.items.filter((r:any)=>r.status==='PATCH_READY' && r.assisted).map((r:any)=>`${r.patch_key} · ${r.repo}#${r.number} · ${r.base} · ${r.files.join(', ')}`);
+          if (!lines.length || report.stopped) return ui.notify('No assisted writer grants ready. Check scheduler status.','info');
+          const selected = key ? lines.find((s:string)=>s.startsWith(key+' ')) : await ui.select('Generate a private patch',lines);
+          if (!selected) return;
+          args.push(selected.split(' ')[0]);
+          prompt = `${selected}\nSend these files, issue and plan to the writer and audit models? No checkout changes.`;
+        }
         if (op==='approve') {
           const report = JSON.parse(await exec(cli,['loops','status','--json']));
           const options = report.items.filter((r:any)=>r.status==='AWAITING_APPROVAL');
@@ -94,8 +103,8 @@ export default function factory(pi: ExtensionAPI) {
           args.push(selected.split(' ')[0]);
           prompt = `${selected}\nSend this issue or PR content to the configured analysis and audit models?`;
         }
-        if (op==='tick') prompt = 'Scan configured repositories and allow one authorized autonomous analysis?';
-        if (op==='go') prompt = 'Unlock dispatch on this controller? Configured autonomous actions may run.';
+        if (op==='tick') prompt = 'Scan configured repositories and allow one authorized analysis or private patch generation?';
+        if (op==='go') prompt = 'Unlock dispatch on this controller? Configured autonomous actions including granted patch generation may run.';
         if (prompt && !await ui.confirm('Factory loops',prompt)) return;
         const lines = (await exec(cli,args)).split('\n');
         return ui.notify([...lines.slice(0,20),...(lines.length>20?['More: factory loops status in the shell.']:[])].join('\n'),'info');

@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import fcntl
 import json
 import os
@@ -217,6 +219,86 @@ print('private critique' if 'draft' in packet else 'private plan')
         self.assertTrue(json.loads(cli('status','--json'))['stopped'])
         cli('go')
         self.assertFalse(json.loads(cli('status','--json'))['stopped'])
+
+    def prepare_writer(self, mode='autonomous'):
+        self.rule['mode']=mode
+        self.persist()
+        first=self.tick()[0]
+        if mode=='assisted':
+            self.tick(first['key'])
+        item=self.tick()[0]
+        self.grant=dict(repo='owner/demo',subject='I1',base='a'*40,files=['total.py'],job_sha256=item['job_sha256'])
+        self.scope=self.api['grant_for'](item['key'])
+        self.scope.parent.mkdir()
+        self.api['save'](self.scope,self.grant)
+        raw=b'return a - b\n'
+        blob=hashlib.sha1(f'blob {len(raw)}\0'.encode()+raw).hexdigest()
+        responses={'user':dict(login='owner'),
+                   'repos/owner/demo/commits?per_page=1':[dict(sha='a'*40,commit=dict(tree=dict(sha='b'*40)))],
+                   'repos/owner/demo/git/trees/'+'b'*40:dict(sha='b'*40,truncated=False,tree=[dict(path='total.py',type='blob',mode='100644',size=len(raw),sha=blob)]),
+                   'repos/owner/demo/git/blobs/'+blob:dict(sha=blob,encoding='base64',content=base64.b64encode(raw).decode())}
+        self.api['github'].side_effect=responses.__getitem__
+        self.api['context'].side_effect=lambda *a:{'facts':'input'}
+        self.api['infer'].reset_mock()
+        self.api['infer'].side_effect=[json.dumps({'total.py':'return a + b\n'}),'private critique']
+        return responses
+
+    def test_autonomous_writer_and_replay(self):
+        self.prepare_writer()
+        self.assertEqual(self.tick()[0]['status'],'PATCH_DRAFT')
+        self.assertEqual(self.tick()[0]['status'],'PATCH_DRAFT')
+        self.assertEqual([x.args[0] for x in self.api['infer'].call_args_list],['writer','audit'])
+        receipt=self.api['load'](self.api['patch_path']('I1'))
+        self.assertEqual(receipt['audit'],'private critique')
+        (self.dir/'total.py').write_text('return a - b\n')
+        subprocess.run(['git','apply','--check','-'],cwd=self.dir,input=receipt['patch'].encode(),check=True)
+        self.items[0]['updated']='changed'
+        self.assertEqual(self.tick()[0]['status'],'PRIOR_PATCH_HOLD')
+
+    def test_writer_approval_covers_scope(self):
+        self.prepare_writer('assisted')
+        ready=self.tick()[0]
+        self.assertEqual(ready['status'],'PATCH_READY')
+        self.api['save'](self.scope,dict(self.grant,files=['other.py']))
+        with self.assertRaises(SystemExit):
+            self.api['tick'](patch_key=ready['patch_key'])
+        self.api['infer'].assert_not_called()
+        self.api['save'](self.scope,self.grant)
+        self.assertEqual(self.api['tick'](patch_key=ready['patch_key'])['items'][0]['status'],'PATCH_DRAFT')
+
+    def test_writer_holds_stale_base_or_unsafe_source(self):
+        responses=self.prepare_writer()
+        head=responses['repos/owner/demo/commits?per_page=1'][0]
+        head['sha']='d'*40
+        self.assertEqual(self.tick()[0]['status'],'PATCH_HOLD')
+        head['sha']='a'*40
+        responses['repos/owner/demo/git/trees/'+'b'*40]['tree'][0]['mode']='120000'
+        self.assertEqual(self.tick()[0]['status'],'PATCH_HOLD')
+        self.api['save'](self.scope,dict(self.grant,files=['../total.py']))
+        self.assertEqual(self.tick()[0]['status'],'PATCH_HOLD')
+        self.api['infer'].assert_not_called()
+
+    def test_writer_fails_closed_outside_scope(self):
+        self.prepare_writer()
+        self.api['infer'].side_effect=[json.dumps({'other.py':'unexpected\n'})]
+        self.assertEqual(self.tick()[0]['status'],'PATCH_PENDING')
+        self.assertEqual(self.tick()[0]['status'],'PATCH_PENDING')
+        self.assertEqual(self.api['infer'].call_count,1)
+
+    def test_writer_grant_revocation_during_call(self):
+        self.prepare_writer()
+        def revoke(*args):
+            self.scope.unlink()
+            return json.dumps({'total.py':'return a + b\n'})
+        self.api['infer'].side_effect=revoke
+        self.assertEqual(self.tick()[0]['status'],'PATCH_PENDING')
+        self.assertEqual(self.api['infer'].call_count,1)
+
+    def test_writer_budget(self):
+        self.policy['max_jobs_per_day']=1
+        self.prepare_writer()
+        self.assertEqual(self.tick()[0]['status'],'BUDGET_HOLD')
+        self.api['infer'].assert_not_called()
 
     def test_command_is_tool_free(self):
         real=runpy.run_path(str(SCRIPT))['infer']

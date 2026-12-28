@@ -50,7 +50,7 @@ Top-level results are paginated; nested PR lists are capped at 50 each. `threads
 
 ## Optional analysis scheduler
 
-`/factory loops` opens the local controls for three opt-in analysis loops. Modes are `shadow`, `assisted` and `autonomous` per explicit repository. One controller can draft PR diagnostics, requested reviews and issue plans with an independent model critique. No GitHub writes, implementation or merge. No background service starts automatically. Read [policy, provider disclosure, stop switch and recovery](docs/loops.md) before enabling any action.
+`/factory loops` opens the local controls for three opt-in analysis loops. Modes are `shadow`, `assisted` and `autonomous` per explicit repository. One controller can draft PR diagnostics, requested reviews and issue plans with an independent model critique. An additional issue-specific grant enables a tool-free writer to generate a private patch against selected files. No GitHub writes, checkout changes or merge. No background service starts automatically. Read [policy, provider disclosure, stop switch and recovery](docs/loops.md) before enabling any action.
 
 ## QA evidence
 
