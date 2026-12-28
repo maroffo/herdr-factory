@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -86,6 +87,16 @@ class QA(unittest.TestCase):
         self.git('add','file')
         self.qa('run','demo',ok=False)
         self.assertFalse(self.pending().exists())
+
+    def test_driver_replacement_after_planning(self):
+        api = runpy.run_path(str(CLI.with_name('qa.py')))
+        plan = api['plan']
+        env = plan.__globals__
+        env['PROFILES'] = self.profile.parent
+        env['candidate'] = lambda: (self.repo,self.git('rev-parse','HEAD'))
+        _, driver = plan('demo')
+        self.driver.write_text(DRIVER.replace("'visible'","'replacement'").replace("q['commit']", "'x'").replace("q['target']", "'x'").replace("q['build']", "'x'"))
+        self.assertEqual(driver('run-id')['observed']['open'],'visible')
 
     def test_changed_driver_and_wrong_repo(self):
         self.driver.write_text('exit 0')

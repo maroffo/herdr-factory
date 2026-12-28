@@ -100,9 +100,11 @@ def plan(name):
         require(data['runner'] in RUNNERS and TOKEN.fullmatch(data['target']) and
                 re.fullmatch(r'sha256:[a-f0-9]{64}',data['build']), 'invalid runner, target or build digest')
         path = Path(data['driver'])
-        require(path.is_absolute() and root not in path.resolve().parents and os.access(path,os.X_OK)
-                and digest(private_file(path))==data['driver_sha256'], 'untrusted or changed QA driver')
-        driver = lambda run: execute(path,run,[j['id'] for j in data['journeys']])
+        require(path.is_absolute() and root not in path.resolve().parents and os.access(path,os.X_OK),
+                'untrusted driver location')
+        executable = private_file(path)
+        require(digest(executable)==data['driver_sha256'], 'changed QA driver')
+        driver = lambda run: execute(executable,run,[j['id'] for j in data['journeys']])
     cases = data['journeys']
     require(isinstance(cases,list) and 2 <= len(cases) <= 64 and
             all(set(j)=={'id','kind','expected'} and TOKEN.fullmatch(j['id']) and TOKEN.fullmatch(j['expected']) for j in cases)
@@ -113,9 +115,13 @@ def plan(name):
     return result, driver
 
 
-def execute(path, run, ids):
+def execute(executable, run, ids):
+    # Run the verified bytes, never resolve the operator's mutable path again.
     # Do not feed expected outcomes, commit or build to the observing driver.
     with tempfile.TemporaryDirectory() as work, tempfile.TemporaryFile() as output:
+        path = Path(work)/'driver'
+        path.write_bytes(executable)
+        path.chmod(0o500)
         with subprocess.Popen([str(path)],stdin=subprocess.PIPE,stdout=output,stderr=subprocess.DEVNULL,
                               cwd=work,start_new_session=True,env={'HOME':work,'PATH':'/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin'}) as proc:
             try:
