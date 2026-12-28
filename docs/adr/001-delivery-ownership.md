@@ -16,6 +16,10 @@ For repositories adopting Bridles, configure **Bridles only, no fallback** in tr
 | Unmanaged PR in a Bridles-only repo, including a bot PR | Ask for routing or documented upstream intake support | Assume an existing PR can be imported, bind it by title, or bypass delivery policy |
 | Explicitly factory-managed repository | Propose the allowed workflow, subject to all repository checks and authority | Infer merge rights from permission to review or implement |
 
+## Computer-use boundary
+
+NOCA is an optional execution tool, not another owner. A designated worker may collect scoped UI evidence on an approved test target. Prefer Lite for a bounded sequence controlled by Pi or a test driver. The adapter returns observations to the existing owner; neither a successful controller call nor an autonomous task completion is delivery approval. Never automate GitHub merges, permission prompts or owner approvals through a desktop as a substitute for authorized APIs. Keep NOCA's managed gateway separate from the delivery gateway.
+
 ## Three consumers of one snapshot
 
 1. **Shepherd:** match configured owner and bot identities, exclude drafts from landing, determine dependencies and base order. Hold on dependency cycles, stale checks, unresolved threads or missing evidence. Route repairs to the verified original owner. Separate unrelated base failures from PR regressions. For admitted trains let Bridles order and validate the combined candidate; otherwise respect the configured repository queue. Never submit twice. Re-read after each landing.
@@ -31,6 +35,6 @@ For repositories adopting Bridles, configure **Bridles only, no fallback** in tr
 
 ## First milestone: one-shot shadow report
 
-Start with fixtures, then a single explicitly selected repository using read-only access. No recurring scheduler, database, new worker, publication, merge, or tracker write. Test overlapping discovery, pagination, missing access, changed heads, request removal/re-request, duplicate observations, stale bindings and offline controllers. A rerun over the same inputs must give identical decisions. Compare with operator decisions before enabling any action. Choose a scheduler and storage only after evaluating Noma and the recovery experiment.
+Start with fixtures, then a single explicitly selected repository using read-only access. No recurring scheduler, database, new worker, publication, merge, or tracker write. Test overlapping discovery, pagination, missing access, changed heads, request removal/re-request, duplicate observations, stale bindings and offline controllers. A rerun over the same inputs must give identical decisions. Compare with operator decisions before enabling any action. Choose a scheduler and storage only after the recovery experiment demonstrates a need. The NOCA QA pilot is independent and does not block discovery.
 
 **Rejected:** three permanent LLM pollers; one scheduler per machine; cloning Bridles' delivery, train, lease or approval logic; treating an `hc` terminal, a Pi conversation or a Roam role as the delivery authority.
