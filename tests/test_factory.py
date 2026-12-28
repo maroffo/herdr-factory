@@ -4,9 +4,10 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 main = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/factory'))['main']
+candidates = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/factory-tabs'))['candidates']
 root = dict(address='remote/t1', state='live', name='repo-kpi-orch', status='done',
             template='factory-orchestrator', turn=1, agent='pi', cwd='/repo', created_ms=100)
 child = dict(root, address='remote/t2', parent='remote/t1', template='factory-writer', name='kpi-writer')
@@ -45,8 +46,38 @@ class FactoryTest(unittest.TestCase):
 
     def test_remote_task_literal(self):
         task = 'a "quote"; $(false)\n--name ignored'
-        self.assertIn('remote/t3',self.call('start','--no-tab','--on','remote','--cwd','/repo b','--',task))
+        with patch.dict(main.__globals__, check=Mock(), startup=Mock(return_value='working')):
+            self.assertIn('remote/t3',self.call('start','--no-tab','--on','remote','--cwd','/repo b','--',task))
+        self.assertIn('factory.tabs=off', self.actions[0])
         self.assertEqual(self.actions[0][-2:], ('factory-orchestrator',task))
+
+    def test_provider_failure_prevents_launch(self):
+        with patch('subprocess.run',return_value=Mock(returncode=0,stdout='anthropic ready\ngoogle ready\n')) as probe:
+            with self.assertRaisesRegex(SystemExit,'openai-codex'):
+                self.call('start','--on','remote','--cwd','/other','task')
+            self.assertEqual(probe.call_args.args[0][1:4],['exec','--on','remote'])
+        self.assertFalse(self.actions)
+
+    def test_startup(self):
+        startup = main.__globals__['startup']
+        with patch('time.sleep'), patch.dict(main.__globals__,hc=self.hc):
+            self.assertIn('turn ended',startup(root['address'],root['name']))
+            self.rows = [dict(root,status='working')]
+            self.assertIn('working',startup(root['address'],root['name']))
+            for change in (dict(status='blocked'),dict(status='error'),dict(state='finished')):
+                self.rows = [dict(root,**change)]
+                with self.assertRaises(SystemExit):
+                    startup(root['address'],root['name'])
+
+    def test_desktop_filter(self):
+        hidden = dict(child,where='inherited / parent tab')
+        grandchild = dict(child,address='remote/t3',parent=child['address'])
+        rows = [root, hidden, grandchild, dict(child,address='remote/t4',template=None),
+                dict(root,address='other/t1'),dict(child,address='remote/t5',state='finished')]
+        self.assertEqual(list(candidates(rows,{},set())),[])
+        self.assertEqual(list(candidates(rows,{'remote/t1':'root'},set())),[root])
+        self.assertEqual(list(candidates(rows,{'remote/t1':'all'},{'remote/t1'})),[hidden,grandchild])
+        self.assertFalse(list(candidates(rows,{'remote/t1':'all'},{'remote/t1','remote/t2','remote/t3'})))
 
     def test_resume_and_pause(self):
         flags = ['--turn','1','--created','100']

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import time
 import subprocess
 import sys
 
@@ -78,6 +79,49 @@ def control(args, row):
         print('Stop requested:', addr)
 
 
+def check(machine):
+    # Run inside the target core, not the dashboard's login environment.
+    remote = ['--on', machine] if machine else []
+    probe = '''command -v pi >/dev/null || exit 1
+for provider in anthropic openai-codex google; do
+  if pi auth check --provider "$provider" >/dev/null 2>&1; then
+    echo "$provider ready"
+  else
+    echo "$provider unavailable"
+  fi
+done'''
+    p = subprocess.run([HC, 'exec', *remote, '--timeout', '20', '--', '/bin/sh', '-c', probe],
+                       capture_output=True, text=True, timeout=24)
+    host = machine or 'local'
+    if p.returncode:
+        sys.exit(f'{host}: provider check failed. Verify hc connectivity and Pi installation.')
+    lines = p.stdout.splitlines()
+    missing = [k for k in ('anthropic', 'openai-codex', 'google') if f'{k} ready' not in lines]
+    if missing:
+        sys.exit(f'{host}: unavailable providers: {", ".join(missing)}. Run pi auth login <provider> on that host.')
+    return f'{host}: anthropic, openai-codex, google ready'
+
+
+def startup(addr, name):
+    deadline = time.monotonic() + 10
+    working = False
+    while True:
+        t = hc('get', addr)
+        state = (t.get('status') or {}).get('state')
+        if t.get('state') != 'live' or t.get('name') != name or t.get('template') != ORCH:
+            sys.exit(f'{addr}: orchestrator exited or changed. Check hc get before retrying.')
+        if state in ('error','blocked'):
+            sys.exit(f'{addr}: {state}. Inspect the existing terminal on the desktop; do not relaunch.')
+        if state == 'done' and t.get('turn'):
+            return 'turn ended (delivery not verified)'
+        if working and state == 'working':
+            return 'working (startup observed)'
+        working = state == 'working'
+        if time.monotonic() >= deadline:
+            sys.exit(f'{addr}: startup unconfirmed. Check /factory status before retrying.')
+        time.sleep(1)
+
+
 def start(args, rows):
     if args.on and not os.path.isabs(args.cwd or ''):
         sys.exit('--on requires an absolute --cwd on the target machine')
@@ -92,35 +136,31 @@ def start(args, rows):
         if name == t['name'] or (not args.name and t['cwd'] == cwd and t['template'] == ORCH):
             sys.exit(f"Already live: {t['address']} {t['name']}. Resume or specify a distinct --name.")
     remote = ['--on', args.on] if args.on else []
+    check(args.on)
+    tabs = 'off' if args.no_tab else args.tabs
     result = hc('run', '--bg', '--json', '--keep', '--no-parent', '--name', name,
-                '--cwd', cwd, *remote, '--', ORCH, args.task)
+                '--label', 'factory.tabs=' + tabs, '--cwd', cwd, *remote, '--', ORCH, args.task)
     addr = result['address']
     if args.on and '/' not in addr:
         addr = f'{args.on}/{addr}'
-    print(f'Spawned {name}: {addr}. Check factory status before retrying.')
-    app = shutil.which('herdr-app')
-    if not args.no_tab and app:
-        try:
-            p = subprocess.run([app, 'do', 'terminal.keep', '--terminal', addr, '--place', 'tab'],
-                               timeout=5, capture_output=True)
-            if not p.returncode:
-                print('Tab requested; visibility not confirmed.')
-                return
-        except (OSError, subprocess.TimeoutExpired):
-            pass
-    print('No automatic tab. Use /factory open from the desktop.')
+    state = startup(addr, name)
+    print(f'{name} ({addr}): {state}.')
+    if tabs != 'off':
+        print(f'Desktop sync requested ({tabs}); check Herdr App or use /factory open {name}.')
 
 
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('status').add_argument('--json', action='store_true')
+    commands.add_parser('check').add_argument('--on')
     run = commands.add_parser('start', aliases=['run'])
     run.add_argument('task')
     run.add_argument('--on')
     run.add_argument('--cwd')
     run.add_argument('--name')
     run.add_argument('--no-tab', action='store_true')
+    run.add_argument('--tabs', choices=['all','root','off'], default='all')
     for action in ('inspect','resume','pause','stop'):
         p = commands.add_parser(action)
         p.add_argument('target')
@@ -132,6 +172,9 @@ def main():
         if action == 'resume':
             p.add_argument('message')
     args = parser.parse_args()
+    if args.command == 'check':
+        print(check(args.on))
+        return
     data = snapshot()
     rows = data['workers']
     if args.command == 'status':

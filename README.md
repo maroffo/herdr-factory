@@ -13,7 +13,8 @@ Run `./scripts/install.sh` on each host, then `/reload` in Pi. Requires Python 3
 
 ```text
 /factory
-/factory start --name docs-check Review the README only
+/factory check server
+/factory start --name docs-check --tabs root Review the README only
 /factory start --on server --cwd "/home/me/my project" --name docs-remote Review the README only
 /factory status
 /factory inspect docs-check
@@ -23,7 +24,13 @@ Run `./scripts/install.sh` on each host, then `/reload` in Pi. Requires Python 3
 /factory stop docs-check
 ```
 
-The menu is a refreshable snapshot, not a background poller. Pick a worker or start a job. `/factory-status` is an alias. An exact address wins over a name, then a unique hyphen-delimited orchestrator name segment. Unrecognized text is a proposed new task; check the confirmation. Without a name, startup refuses an existing orchestrator in the same directory on that machine. Named jobs may share a directory: check ownership first. `open` needs Herdr App on the machine running Pi. `inspect` shows metadata, not transcript contents.
+The English menu is a refreshable snapshot, not a background poller. `check [host]` and every launch run Pi authentication checks for Anthropic, OpenAI Codex and Google inside the target core. This can refresh credentials but does not prove inference. Unavailable providers block new launches. Startup observes the specific orchestrator for up to 10 seconds after spawn; errors, blocked prompts and unconfirmed starts are not retried. Later failures can still occur.
+
+### Desktop tabs (optional)
+
+On the Mac running Herdr App, run `./scripts/factory-tabs --install` once to install a per-user launchd agent. It checks every 15 seconds while logged in. Use `./scripts/factory-tabs` for one pass. Keep Herdr App open. The job follows live orchestrators tagged by `factory start` on connected cores: `--tabs all` (default) includes live factory descendants, `--tabs root` requests just the orchestrator, `--tabs off` or `--no-tab` opts out. Unrelated or untagged jobs are ignored. Inherited `where` text is not proof of a tab. `terminal.keep` can change focus; closing a tab may terminate its process. Short-lived workers may finish between passes. From the desktop, opt an existing orchestrator in with `hc label <address> factory.tabs=all`, or disable future adoption with `factory.tabs=off`. This does not close existing tabs. To uninstall, run `launchctl bootout gui/$(id -u)/local.herdr-factory.tabs` and remove `~/Library/LaunchAgents/local.herdr-factory.tabs.plist`.
+
+The dashboard lists live Factory workers. Pick a worker or start a job. `/factory-status` is an alias. An exact address wins over a name, then a unique hyphen-delimited orchestrator name segment. Unrecognized text is a proposed new task; check the confirmation. Without a name, startup refuses an existing orchestrator in the same directory on that machine. Named jobs may share a directory: check ownership first. `open` needs Herdr App on the machine running Pi. `inspect` shows metadata, not transcript contents.
 
 `done` means the turn ended, not that delivery passed. `pause` interrupts only one working turn (not child processes or external jobs); `resume` sends a follow-up to a live idle/done Pi, not a restored checkpoint. `stop` ends a single process and refuses live children. Pi asks for confirmation before these actions. Freshness checks are best effort: hc does not atomically bind commands to a turn. Do not operate the same terminal from multiple controllers. No automatic trust, PR or merge authorization is granted.
 

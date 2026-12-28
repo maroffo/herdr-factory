@@ -15,6 +15,19 @@ async function invoke(input, confirm=true) {
   return calls;
 }
 
+test('English wizard, remote host and tab policy',async()=>{
+  const commands = {}, calls = [];
+  factory({registerCommand:(k,v)=>commands[k]=v,exec:async(_,args)=>{
+    calls.push(args);
+    return {code:0,stdout:JSON.stringify({workers:[],machines:[{name:'remote',state:'connected'}]})};
+  }});
+  const choices = ['+ New task','remote','Orchestrator only'];
+  const ui = {select:async(_,options)=>options.find(x=>x===choices[0] && choices.shift()),
+    input:async title=>title.startsWith('Absolute')?'/repo':'demo',editor:async()=> 'task',
+    confirm:async title=>title.startsWith('Check providers'),notify:(_,type)=>assert.notEqual(type,'error')};
+  await commands.factory.handler('',{hasUI:true,cwd:'/local',ui});
+  assert.deepEqual(calls.at(-1),['start','--on','remote','--cwd','/repo','--name','demo','--tabs','root','--','task']);
+});
 test('dashboard inspection does not send anything',async()=>{
   assert.deepEqual(await invoke(''),[['status','--json'],['inspect','--','host/t1']]);
 });
