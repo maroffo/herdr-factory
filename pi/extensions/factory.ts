@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const cli = join(homedir(), '.local/bin/factory');
 const views = ['scan','prs','reviews','backlog'];
-const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles',...views];
+const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa',...views];
 const scopeHint = 'OWNER/REPO, org:ORG or project:ORG/NUMBER';
 const here = `This machine (${hostname().split('.')[0]})`;
 type Worker = {address:string; name:string; status:string; template:string; turn:number; cwd:string; where?:string; children:string[]; created:number};
@@ -30,7 +30,12 @@ export default function factory(pi: ExtensionAPI) {
     if (!ctx.hasUI) throw Error('Use the factory CLI in non-interactive mode.');
     const ui = ctx.ui;
     async function exec(command:string, args:string[]) {
-      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      if ((p.killed || p.truncated) && args[0]==='qa') throw Error('QA outcome unknown. Check the target and pending intent before retrying.');
+      if (args[0]==='qa' && p.code && args.includes('--json') && p.stdout) {
+        const result = JSON.parse(p.stdout);
+        throw Error(`${result.status}: ${result.reason || `inspect run ${result.run}`}`);
+      }
       if (p.killed || p.truncated) throw Error(views.includes(args[0]) ? 'Scan incomplete. Try a narrower view from the CLI.' : 'Unknown outcome. Check /factory status before retrying.');
       if (p.code) throw Error((p.stderr || p.stdout || 'Command failed').trim().slice(0,600));
       return p.stdout.trim();
@@ -39,16 +44,17 @@ export default function factory(pi: ExtensionAPI) {
     const pickHost = async () => ui.select('Execution host', [here,...(await snapshot()).machines.filter(m=>m.state==='connected').map(m=>m.name)]);
     try {
       let [action = '', tail = ''] = raw.trim().split(/\s+(.*)/s);
-      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · bridles · inspect/open/resume/pause/stop name or address','info');
+      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
       if (!action) {
         while (true) {
           const {workers, machines} = await snapshot();
           const entries = workers.map(label);
           const choice = await ui.select(`Factory · ${hostname().split('.')[0]}${machines.map(m=>` · ${m.name}: ${m.state}`).join('')}`,
-            ['+ New task', 'GitHub discovery (read-only)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
+            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Bridles status (local)' , 'Check providers', 'Refresh', ...entries]);
           if (!choice) return;
           if (choice === 'Refresh') continue;
           if (choice === '+ New task') { action = 'start'; break; }
+          if (choice === 'QA evidence (local)') { action = 'qa'; break; }
           if (choice === 'Bridles status (local)') { action = 'bridles'; break; }
           if (choice === 'GitHub discovery (read-only)') {
             const view = await ui.select('Shadow report',views);
@@ -68,6 +74,30 @@ export default function factory(pi: ExtensionAPI) {
           tail = worker.address;
           break;
         }
+      }
+      if (action === 'qa') {
+        const parts = tail ? tail.split(/\s+/) : [];
+        const op = parts[0] || await ui.select('QA evidence on this machine', ['plan','run','verify']);
+        if (!op) return;
+        if (!['plan','run','verify'].includes(op) || parts.length > (op==='verify'?3:2))
+          throw Error('Usage: /factory qa plan|run [profile] or /factory qa verify PROFILE RUN_ID');
+        const profile = parts[1] || (!tail ? await ui.input('Approved profile (Enter for automatic)') : '');
+        if (profile === undefined) return;
+        if (profile && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/.test(profile)) throw Error('Invalid QA profile');
+        const spec = JSON.parse(await exec(cli,['qa','plan',...(profile?[profile]:[]),'--json']));
+        const overview = `${spec.profile} · ${spec.runner} · ${spec.target}\n${spec.commit}\n${spec.build}\n` +
+          spec.journeys.map((j:{id:string;kind:string;expected:string})=>`${j.kind} · ${j.id} → ${j.expected}`).join('\n');
+        if (op==='plan') return ui.notify(overview,'info');
+        const args = ['qa',op,spec.profile];
+        if (op==='run') {
+          if (!await ui.confirm('Run this approved QA profile? The driver can change the test target.',overview)) return;
+        } else {
+          const id = parts[2] || await ui.input('Local QA run ID');
+          if (!id) return;
+          if (!/^[a-f0-9]{32}$/.test(id)) throw Error('Invalid run ID');
+          args.push(id);
+        }
+        return ui.notify(await exec(cli,[...args,'--plan-hash',spec.plan_hash]),'info');
       }
       if (action === 'bridles') {
         if (tail) throw Error('Usage: /factory bridles (local controller only)');

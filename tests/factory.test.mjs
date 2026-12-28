@@ -37,6 +37,22 @@ test('organization, project and controller views are read-only commands',async()
   assert.deepEqual(await invoke('backlog project:example/23'),[['backlog','project:example/23']]);
   assert.deepEqual(await invoke('bridles'),[['bridles']]);
 });
+test('QA run requires confirmation of the exact plan',async()=>{
+  const commands = {}, calls = [];
+  const spec = {profile:'demo',runner:'native',target:'fixture',commit:'abc',build:'sha256:test',journeys:[],plan_hash:'hash'};
+  factory({registerCommand:(k,v)=>commands[k]=v,exec:async(_,args)=>{
+    calls.push(args);
+    return {code:0,stdout:JSON.stringify(spec)};
+  }});
+  for(const confirm of [false,true]) {
+    calls.length=0;
+    await commands.factory.handler('qa run demo',{hasUI:true,cwd:'/local',ui:{
+      confirm:async(_,message)=>confirm && message.includes('fixture'),notify:(_,type)=>assert.notEqual(type,'error')}});
+    assert.deepEqual(calls[0],['qa','plan','demo','--json']);
+    assert.equal(calls.length,confirm?2:1);
+    if(confirm) assert.deepEqual(calls[1],['qa','run','demo','--plan-hash','hash']);
+  }
+});
 test('dashboard inspection does not send anything',async()=>{
   assert.deepEqual(await invoke(''),[['status','--json'],['inspect','--','host/t1']]);
 });

@@ -25,6 +25,16 @@
 4. The orchestrator spawns `factory-writer` inside `hc` on that worktree, waits for completion, runs `hkai deliver submit`, and resumes `hkai deliver run <ID>`.
 5. At any time you can inspect all active delivery jobs from the terminal (`hc ls`, `hc attach deliver-<id>-writer`) or from `herdr-app`.
 
+## Candidate QA checks
+
+For this repository, the delivery owner can include the following **test** in an authorized brief before admission, using a verifier with Python 3.10+ and a POSIX shell. It exercises the CLI with synthetic responses inside the candidate checkout; no host profiles, credentials, controller or receipt directory are required.
+
+```json
+{"name":"factory-cli-journeys","kind":"test","cmd":"python3 -I -B scripts/qa_cli.py","timeout":30}
+```
+
+This is a check fragment, not a complete brief or a protected acceptance oracle. Bridles must run and record the check itself. Never weaken a required acceptance check, import a host receipt as proof, mount operator state into a sandbox or mutate an admitted brief. For application QA the owner defines the relevant cases, environment and controls separately. No end-to-end `hkai deliver` run is claimed here.
+
 ## Future extension (optional)
 
 If you later want `hkai deliver` to dispatch automated `reviewer` or `scout` lanes over `herdr-core` (for example on a remote machine via `hc run --on`) instead of or alongside OpenShell, the integration seam in `hikma-bridles` is `crates/hkai-core/src/deliver/agents.rs` (`Seat::ask` → `crate::run_pi::lane::Lane`).

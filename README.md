@@ -48,7 +48,9 @@ Each invocation scans one explicit scope. All four views accept `OWNER/REPO`, `o
 
 Top-level results are paginated; nested PR lists are capped at 50 each. `threads N+` is a lower bound. Partial request/review history can yield `HOLD` instead of a proposal. Reviews already recorded on this head require manual re-request verification. One snapshot is not atomic; visibility is limited by GitHub permissions. A missing direct request is not an invitation to review. `OBSERVE` is triage, not readiness: issue assignment and closing PR references do not cover all ownership, dependencies or active jobs. `PROPOSE_REVIEW` is not approval. Owned PRs remain `HOLD` because this version does not resolve controller bindings or inspect trusted receipts. `E2E UNVERIFIED` means evidence was not evaluated, not that tests failed or are absent. Pi previews 15 items; use CLI JSON for full IDs and revisions. No issue or PR bodies are fetched.
 
-Factory role prompts now request end-to-end acceptance evidence for the tested candidate. This is guidance, not a deterministic gate or an installed NOCA integration. See the [QA pilot and boundaries](docs/ecosystem.md).
+## QA evidence
+
+In a clean checkout run `/factory qa` in Pi or `factory qa plan` in the shell. Select `run` to collect evidence and `verify` to recheck the run ID against the current candidate. This repository has a built-in `factory-cli` smoke suite with synthetic GitHub responses. Other projects need a reviewed operator profile and driver. Results are evidence for independent review, not delivery approval. See [QA setup and limits](docs/qa.md) and [NOCA pilot boundaries](docs/ecosystem.md).
 
 ## Repository layout
 

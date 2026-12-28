@@ -175,8 +175,12 @@ def bridles_status(as_json):
 
 
 def main():
+    if sys.argv[1:2] == ['qa']:
+        qa = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'qa.py')
+        return runpy.run_path(qa)['run'](sys.argv[2:])
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('qa',help='Plan, run or verify local QA evidence')
     commands.add_parser('status').add_argument('--json', action='store_true')
     commands.add_parser('check').add_argument('--on')
     commands.add_parser('bridles',help='Read local controller status only').add_argument('--json',action='store_true')
