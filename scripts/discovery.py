@@ -7,7 +7,7 @@ import subprocess
 PR_FIELDS = '''
   author { __typename login } isDraft headRefOid baseRefOid mergeable reviewDecision
   headRepository { id } headRefName baseRefName
-  reviewRequests(first:50) { pageInfo { hasNextPage } nodes { requestedReviewer { __typename ... on User { login } } } }
+  reviewRequests(first:50) { pageInfo { hasNextPage } nodes { id requestedReviewer { __typename ... on User { login } } } }
   reviews(first:50) { pageInfo { hasNextPage } nodes { author { login } commit { oid } state } }
   reviewThreads(first:50) { pageInfo { hasNextPage } nodes { isResolved } }
   commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
@@ -109,6 +109,7 @@ def classify_pr(pr, user):
     ci = (tip.get('statusCheckRollup') or {}).get('state') or 'UNKNOWN'
     if tip['oid'] != pr['headRefOid'] or not pr['headRefOid'] or not pr['baseRefOid']:
         reasons.append('unstable revision')
+    stable = not reasons and not partial
     if owned:
         if unresolved or partial:
             reasons.append('open threads or incomplete coverage')
@@ -121,6 +122,10 @@ def classify_pr(pr, user):
         reasons.append('delivery owner and receipts unverified')
     return dict(view=view, id=pr['id'], number=pr['number'], head=pr['headRefOid'],
                 base=pr['baseRefOid'], ci=ci, unresolved=unresolved, partial_threads=partial,
+                stable=stable, mergeable=pr['mergeable'], review_decision=pr['reviewDecision'],
+                request_ids=[] if owned else sorted(n['id'] for n in requests['nodes']
+                    if n.get('id') and (n.get('requestedReviewer') or {}).get('__typename')=='User'
+                    and n['requestedReviewer'].get('login','').lower()==user),
                 e2e='UNVERIFIED', decision='HOLD' if reasons else 'PROPOSE_REVIEW', reasons=reasons)
 
 

@@ -53,6 +53,14 @@ test('QA run requires confirmation of the exact plan',async()=>{
     if(confirm) assert.deepEqual(calls[1],['qa','run','demo','--plan-hash','hash']);
   }
 });
+test('loops never fall through to a new task; tick and unlock require confirmation',async()=>{
+  assert.deepEqual(await invoke('loops status'),[['loops','status']]);
+  assert.deepEqual(await invoke('loops stop'),[['loops','stop']]);
+  for(const op of ['tick','go']) {
+    assert.deepEqual(await invoke(`loops ${op}`,false),[]);
+    assert.deepEqual(await invoke(`loops ${op}`),[['loops',op]]);
+  }
+});
 test('dashboard inspection does not send anything',async()=>{
   assert.deepEqual(await invoke(''),[['status','--json'],['inspect','--','host/t1']]);
 });

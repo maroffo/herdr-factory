@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const cli = join(homedir(), '.local/bin/factory');
 const views = ['scan','prs','reviews','backlog'];
-const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa',...views];
+const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa','loops',...views];
 const scopeHint = 'OWNER/REPO, org:ORG or project:ORG/NUMBER';
 const here = `This machine (${hostname().split('.')[0]})`;
 type Worker = {address:string; name:string; status:string; template:string; turn:number; cwd:string; where?:string; children:string[]; created:number};
@@ -30,7 +30,8 @@ export default function factory(pi: ExtensionAPI) {
     if (!ctx.hasUI) throw Error('Use the factory CLI in non-interactive mode.');
     const ui = ctx.ui;
     async function exec(command:string, args:string[]) {
-      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:args[0]==='loops' ? 600000 : args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      if ((p.killed || p.truncated) && args[0]==='loops') throw Error('Scheduler interrupted. Check /factory loops status before retrying.');
       if ((p.killed || p.truncated) && args[0]==='qa') throw Error('QA outcome unknown. Check the target and pending intent before retrying.');
       if (args[0]==='qa' && p.code && args.includes('--json') && p.stdout) {
         const result = JSON.parse(p.stdout);
@@ -44,16 +45,17 @@ export default function factory(pi: ExtensionAPI) {
     const pickHost = async () => ui.select('Execution host', [here,...(await snapshot()).machines.filter(m=>m.state==='connected').map(m=>m.name)]);
     try {
       let [action = '', tail = ''] = raw.trim().split(/\s+(.*)/s);
-      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
+      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|stop|go · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
       if (!action) {
         while (true) {
           const {workers, machines} = await snapshot();
           const entries = workers.map(label);
           const choice = await ui.select(`Factory · ${hostname().split('.')[0]}${machines.map(m=>` · ${m.name}: ${m.state}`).join('')}`,
-            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Bridles status (local)' , 'Check providers', 'Refresh', ...entries]);
+            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Automation loops (local)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
           if (!choice) return;
           if (choice === 'Refresh') continue;
           if (choice === '+ New task') { action = 'start'; break; }
+          if (choice === 'Automation loops (local)') { action = 'loops'; break; }
           if (choice === 'QA evidence (local)') { action = 'qa'; break; }
           if (choice === 'Bridles status (local)') { action = 'bridles'; break; }
           if (choice === 'GitHub discovery (read-only)') {
@@ -74,6 +76,29 @@ export default function factory(pi: ExtensionAPI) {
           tail = worker.address;
           break;
         }
+      }
+      if (action === 'loops') {
+        const ops = ['status','tick','approve','stop','go'];
+        const [op,key,extra] = tail ? tail.split(/\s+/) : [await ui.select('Analysis scheduler on this host',ops)];
+        if (!op) return;
+        if (!ops.includes(op) || extra || (op!=='approve' && key)) throw Error('Usage: /factory loops status|tick|approve KEY|stop|go');
+        const args = ['loops',op];
+        let prompt = '';
+        if (op==='approve') {
+          const report = JSON.parse(await exec(cli,['loops','status','--json']));
+          const options = report.items.filter((r:any)=>r.status==='AWAITING_APPROVAL');
+          const lines = options.map((r:any)=>`${r.key} · ${r.repo}#${r.number} · ${r.action} · ${r.revision}`);
+          if (!lines.length || report.stopped) return ui.notify('No active assisted proposals. Check scheduler status.','info');
+          const selected = key ? lines.find((s:string)=>s.startsWith(key+' ')) : await ui.select('Approve one private analysis',lines);
+          if (!selected) return;
+          args.push(selected.split(' ')[0]);
+          prompt = `${selected}\nSend this issue or PR content to the configured analysis and audit models?`;
+        }
+        if (op==='tick') prompt = 'Scan configured repositories and allow one authorized autonomous analysis?';
+        if (op==='go') prompt = 'Unlock dispatch on this controller? Configured autonomous actions may run.';
+        if (prompt && !await ui.confirm('Factory loops',prompt)) return;
+        const lines = (await exec(cli,args)).split('\n');
+        return ui.notify([...lines.slice(0,20),...(lines.length>20?['More: factory loops status in the shell.']:[])].join('\n'),'info');
       }
       if (action === 'qa') {
         const parts = tail ? tail.split(/\s+/) : [];
