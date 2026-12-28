@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 const cli = join(homedir(), '.local/bin/factory');
 const views = ['scan','prs','reviews','backlog'];
-const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa','loops',...views];
+const actions = ['start','status','check','inspect','open','resume','pause','stop','help','bridles','qa','loops','trial',...views];
 const scopeHint = 'OWNER/REPO, org:ORG or project:ORG/NUMBER';
 const here = `This machine (${hostname().split('.')[0]})`;
 type Worker = {address:string; name:string; status:string; template:string; turn:number; cwd:string; where?:string; children:string[]; created:number};
@@ -30,7 +30,8 @@ export default function factory(pi: ExtensionAPI) {
     if (!ctx.hasUI) throw Error('Use the factory CLI in non-interactive mode.');
     const ui = ctx.ui;
     async function exec(command:string, args:string[]) {
-      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:args[0]==='loops' ? 600000 : args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      const p = await pi.exec(command, args, {cwd:ctx.cwd, timeout:['loops','trial'].includes(args[0]) ? 600000 : args[0]==='qa' ? 150000 : views.includes(args[0]) ? 120000 : 60000, maxBuffer:1024*1024});
+      if ((p.killed || p.truncated) && args[0]==='trial') throw Error('Trial interrupted. Inspect pending receipt and container cleanup before retrying.');
       if ((p.killed || p.truncated) && args[0]==='loops') throw Error('Scheduler interrupted. Check /factory loops status before retrying.');
       if ((p.killed || p.truncated) && args[0]==='qa') throw Error('QA outcome unknown. Check the target and pending intent before retrying.');
       if (args[0]==='qa' && p.code && args.includes('--json') && p.stdout) {
@@ -45,16 +46,17 @@ export default function factory(pi: ExtensionAPI) {
     const pickHost = async () => ui.select('Execution host', [here,...(await snapshot()).machines.filter(m=>m.state==='connected').map(m=>m.name)]);
     try {
       let [action = '', tail = ''] = raw.trim().split(/\s+(.*)/s);
-      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|patch|stop|go · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
+      if (action === 'help') return ui.notify('/factory · start [--on host --cwd /repo] [--name name] [--tabs all|root|off] task · check [host] · status · scan/prs/reviews/backlog OWNER/REPO|org:ORG|project:ORG/NUMBER · loops status|tick|approve|patch|stop|go · trial plan|run|status|preflight KEY · bridles · qa plan|run|verify · inspect/open/resume/pause/stop name or address','info');
       if (!action) {
         while (true) {
           const {workers, machines} = await snapshot();
           const entries = workers.map(label);
           const choice = await ui.select(`Factory · ${hostname().split('.')[0]}${machines.map(m=>` · ${m.name}: ${m.state}`).join('')}`,
-            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Automation loops (local)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
+            ['+ New task', 'GitHub discovery (read-only)', 'QA evidence (local)', 'Automation loops (local)', 'Patch trial (local)', 'Bridles status (local)', 'Check providers', 'Refresh', ...entries]);
           if (!choice) return;
           if (choice === 'Refresh') continue;
           if (choice === '+ New task') { action = 'start'; break; }
+          if (choice === 'Patch trial (local)') { action = 'trial'; break; }
           if (choice === 'Automation loops (local)') { action = 'loops'; break; }
           if (choice === 'QA evidence (local)') { action = 'qa'; break; }
           if (choice === 'Bridles status (local)') { action = 'bridles'; break; }
@@ -76,6 +78,25 @@ export default function factory(pi: ExtensionAPI) {
           tail = worker.address;
           break;
         }
+      }
+      if (action === 'trial') {
+        const ops = ['plan','run','status','preflight'];
+        const [op, supplied, extra] = tail ? tail.split(/\s+/) : [await ui.select('Private patch trial',ops)];
+        if (!op) return;
+        const key = supplied || await ui.input('Plan key (24 hex characters)');
+        if (!key) return;
+        if (extra || !ops.includes(op) || !/^[a-f0-9]{24}$/.test(key)) throw Error('Usage: /factory trial plan|run|status|preflight KEY');
+        const args = ['trial',op,key];
+        if (op==='run' || op==='preflight') {
+          const info = await exec(cli,['trial','plan',key]);
+          const filename = key+(op==='run'?'.json':'.brief.json');
+          const hash = info.split('\n').find(line=>line.startsWith(filename+' '))?.split(' ')[1];
+          if (!hash || !/^[a-f0-9]{64}$/.test(hash)) throw Error('Missing private profile: '+filename);
+          const question = op==='run' ? 'Execute base and patch in disposable local Docker containers?' : 'Check the unsigned brief with Bridles? No admission or delivery.';
+          if (!await ui.confirm('Patch trial',`${info}\n${question}`)) return;
+          args.push('--digest',hash);
+        }
+        return ui.notify(await exec(cli,args),'info');
       }
       if (action === 'loops') {
         const ops = ['status','tick','approve','patch','stop','go'];

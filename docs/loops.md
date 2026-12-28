@@ -70,6 +70,32 @@ In `autonomous` mode this authorizes a future tick immediately. In `assisted`, t
 
 The local `*.patch-job` JSON receipt includes the plan key, grant, `patch` and `audit` on success. `PATCH_DRAFT` means generated, **not** applied, tested, approved or ready for delivery. Verify freshness separately before any use. `PATCH_HOLD` indicates a failed precondition. `PATCH_PENDING` means the provider may already have processed input; reconcile manually, including malformed output and changed facts. A receipt blocks further work on that issue even after a revision change (`PRIOR_PATCH_HOLD`); preserve it for the budget day and reconcile before archival. No remote ownership claim, writer with shell access or automatic delivery is implied.
 
+## Optional differential trial (Node CLI)
+
+`/factory trial plan KEY` identifies a private patch receipt by the **plan key**, not the writer approval token. Review that receipt, its critique and the entire selected source before authorizing execution. This is a separate manual stage; `watch` never starts containers. It supports self-contained Node CLIs that read stdin and exit zero. It tests only the granted files, not a full checkout, hosted CI, functional acceptance or a delivery candidate.
+
+Create `~/.config/herdr-factory/trials/KEY.json` (owner-only `0600`) outside the checkout. Example for a synthetic addition bug:
+
+```json
+{
+  "patch_sha256": "CANONICAL_RECEIPT_DIGEST_FROM_PLAN",
+  "image": "sha256:REVIEWED_LOCAL_IMAGE_ID",
+  "entry": "total.js",
+  "cases": [
+    {"stdin":"[2,3]","before":"-1\n","after":"5\n"},
+    {"stdin":"[8,0]","before":"8\n","after":"8\n"}
+  ]
+}
+```
+
+Use a trusted, credential-free Linux image with `/bin/sh`, `rm`, `/usr/bin/tar`, `/usr/bin/git` and `/usr/local/bin/node`, no image volumes or healthcheck. Pin the **local image ID**, not a tag. Docker must be available via `/var/run/docker.sock`. No pull, host mount, network, privileged user or provider credentials. The requested controls include a read-only root, bounded tmpfs, no capabilities, CPU, PID, memory, output and timeout limits. Containers share the daemon's kernel: use a dedicated disposable runtime for untrusted workloads. Do not put secrets in tests or images.
+
+`/factory trial run KEY` confirms the profile digest. Each of 2–8 unique inputs runs in fresh base and patched containers. At least one observable change and one unchanged control are required. The host compares exact stdout bytes, including newlines. Git checks and applies the patch inside each candidate container. No checkout is written. `/factory trial status KEY` reads historical local state; `TRIAL_PASSED` is not approval. `TRIAL_FAILED` records a mismatch. Interruptions and infrastructure failures leave `TRIAL_PENDING`. Check the container name prefix in `~/.local/state/herdr-factory/loops/KEY.trial`, reconcile cleanup manually, and archive the receipt only after reconciliation. No automatic replay. Stop blocks new cases, not one already started.
+
+For optional **offline draft preflight**, supply a private `trials/KEY.brief.json` with `repo` exactly `https://github.com/OWNER/REPO`, `issue` as `#NUMBER`, and `base` the pinned commit. `/factory trial preflight KEY` rechecks the passed trial and current facts, then calls only `hkai deliver preflight` with an unsigned copy. An unsigned brief may correctly return `BRIDLES_HOLD`. No signature, job submission, claim, fallback or proof import. An offline check does not bind the patch to an admitted job. A delivery owner must separately review all brief contents and use Bridles' admission process.
+
+Shell equivalents: `factory trial plan KEY`, `factory trial run KEY --digest PROFILE_HASH`, `factory trial status KEY`, `factory trial preflight KEY --digest BRIEF_HASH`. Hashes are printed by `plan`. To run the synthetic Docker integration test explicitly, set `FACTORY_TEST_TRIAL_IMAGE` to a trusted local image ID during Python test discovery.
+
 ## Recovery
 
 `~/.local/state/herdr-factory/loops/` contains the last snapshot, locks, stop flag and private `KEY.job` records. A durable PENDING record precedes inference. A crash, failed audit, changed facts or a stop between calls can leave it PENDING. It blocks that subject even across revisions. Inspect with the owner and move the record to a private archive only after confirming the prior attempt is settled; keep it through the current UTC budget day. No automated retry of ambiguous work. A completed DRAFT includes both texts. Deduplication uses subject, action and relevant revision/request facts, separate from the approval key. Do not copy this policy to a second host: file locks and budgets are local, not distributed. The controller does not reconcile external deliveries.

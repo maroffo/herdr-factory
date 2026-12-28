@@ -7,6 +7,7 @@ async function invoke(input, confirm=true) {
   const commands = {}, calls = [];
   factory({registerCommand:(k,v)=>commands[k]=v, exec:async (_,args)=>{
     calls.push(args);
+    if(args[0]==='trial' && args[1]==='plan') return {code:0,stdout:`${args[2]}.json ${'b'.repeat(64)}\n${args[2]}.brief.json ${'c'.repeat(64)}`};
     return {code:0,stdout:JSON.stringify(args[0]==='status'?{workers:[worker],machines:[]}:worker)};
   }});
   const ui = {confirm:async()=>confirm,notify:(message,type)=>assert.notEqual(type,'error',message),
@@ -36,6 +37,13 @@ test('organization, project and controller views are read-only commands',async()
   assert.deepEqual(await invoke('scan org:example'),[['scan','org:example']]);
   assert.deepEqual(await invoke('backlog project:example/23'),[['backlog','project:example/23']]);
   assert.deepEqual(await invoke('bridles'),[['bridles']]);
+});
+test('trial execution and offline preflight confirm separate digests',async()=>{
+  const key='a'.repeat(24);
+  for(const [op,hex] of [['run','b'],['preflight','c']]) {
+    assert.deepEqual(await invoke(`trial ${op} ${key}`,false),[['trial','plan',key]]);
+    assert.deepEqual(await invoke(`trial ${op} ${key}`),[['trial','plan',key],['trial',op,key,'--digest',hex.repeat(64)]]);
+  }
 });
 test('QA run requires confirmation of the exact plan',async()=>{
   const commands = {}, calls = [];
