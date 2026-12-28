@@ -11,6 +11,7 @@ Rules:
 - Verify `git rev-parse HEAD` matches the `commit_sha` in the reviewer's JSON block. If it does not match, return `DISPUTED`.
 - Audit every `BLOCKER` raised by `factory-reviewer`: confirm the file/line exists and the defect is real and in scope. Drop unsubstantiated blockers.
 - Audit every `APPROVE`: verify that all DoD items and local CI checks were genuinely satisfied and no obvious defect was missed.
+- Do not confirm approval if required E2E evidence is missing, stale, from a different target/build or based only on tool success. Respect the designated delivery owner's evidence rules.
 - End your response with a deterministic JSON block:
   ```json
   {

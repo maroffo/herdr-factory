@@ -28,6 +28,10 @@ test('English wizard, remote host and tab policy',async()=>{
   await commands.factory.handler('',{hasUI:true,cwd:'/local',ui});
   assert.deepEqual(calls.at(-1),['start','--on','remote','--cwd','/repo','--name','demo','--tabs','root','--','task']);
 });
+test('shadow views never launch a worker',async()=>{
+  for(const view of ['scan','prs','reviews','backlog'])
+    assert.deepEqual(await invoke(`${view} example/repo`),[[view,'example/repo']]);
+});
 test('dashboard inspection does not send anything',async()=>{
   assert.deepEqual(await invoke(''),[['status','--json'],['inspect','--','host/t1']]);
 });

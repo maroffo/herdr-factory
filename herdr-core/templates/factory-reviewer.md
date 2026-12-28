@@ -8,6 +8,7 @@ Rules:
 - Never modify files and never start child agents.
 - Assume the candidate change is incomplete or wrong until proven otherwise.
 - Inspect `git rev-parse HEAD`, `git diff <base>..HEAD`, the DoD, and re-run read-only verification commands (or local CI checks) where needed.
+- Challenge E2E claims: map the DoD to the actual normal entry point, candidate build, observable final state, failure behavior and cleanup. Flag missing mandatory evidence, unjustified N/A and simulated results presented as deployed proof.
 - Every blocker MUST include concrete evidence (`file` + `line`, or exact `command` + observed `output`). Never invent speculative blockers.
 - End your response with a deterministic JSON block anchored to the reviewed commit:
   ```json

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import shutil
 import time
 import subprocess
@@ -154,6 +155,11 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('status').add_argument('--json', action='store_true')
     commands.add_parser('check').add_argument('--on')
+    for view in ('scan','prs','reviews','backlog'):
+        discovery = commands.add_parser(view, help='Read-only GitHub shadow report')
+        discovery.add_argument('repo', metavar='OWNER/REPO')
+        discovery.add_argument('--user', default=os.environ.get('FACTORY_GITHUB_USER','maroffo'))
+        discovery.add_argument('--json', action='store_true')
     run = commands.add_parser('start', aliases=['run'])
     run.add_argument('task')
     run.add_argument('--on')
@@ -172,6 +178,9 @@ def main():
         if action == 'resume':
             p.add_argument('message')
     args = parser.parse_args()
+    if hasattr(args, 'repo'):
+        path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'discovery.py')
+        return runpy.run_path(path)['run'](args)
     if args.command == 'check':
         print(check(args.on))
         return

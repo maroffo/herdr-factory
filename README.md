@@ -36,6 +36,14 @@ The dashboard lists live Factory workers. Pick a worker or start a job. `/factor
 
 CLI: `factory status [--json]`, `factory inspect NAME`, `factory start [options] -- 'task'` (`run` alias). Control commands require the inspected `--created` and `--turn` values; stop also needs `--confirm ADDRESS`. Test with `python3 -B -m unittest discover -s tests`.
 
+## GitHub discovery (shadow mode)
+
+In Pi select `/factory` → `GitHub discovery (read-only)` or run `/factory scan OWNER/REPO`. Use `/factory prs OWNER/REPO` for your PRs and Dependabot/Renovate, `/factory reviews OWNER/REPO` for direct user review requests, and `/factory backlog OWNER/REPO` for open issues. Shell equivalents omit the slash and accept `--json` and `--user LOGIN`. `FACTORY_GITHUB_USER` sets the default login (otherwise `maroffo`); this selects a subject, not a credential. The local `gh` identity must have read access on github.com. No scheduled polling, model call, checkout, issue claim, comment, worker or merge is triggered by discovery.
+
+Each invocation scans one explicit repo. Top-level results are paginated; nested PR lists are capped at 50 each. `threads N+` is a lower bound. Partial request/review history can yield `HOLD` instead of a proposal. Reviews already recorded on this head require manual re-request verification. One snapshot is not atomic; visibility is limited by GitHub permissions. A missing direct request is not an invitation to review. `OBSERVE` is triage, not readiness: issue assignment and closing PR references do not cover all ownership, dependencies or active jobs. `PROPOSE_REVIEW` is not approval. Owned PRs remain `HOLD` because this version does not resolve controller bindings or inspect trusted receipts. `E2E UNVERIFIED` means evidence was not evaluated, not that tests failed or are absent. Pi previews 15 items; use CLI JSON for full IDs and revisions. No issue or PR bodies are fetched.
+
+Factory role prompts now request end-to-end acceptance evidence for the tested candidate. This is guidance, not a deterministic gate or an installed NOCA integration. See the [QA pilot and boundaries](docs/ecosystem.md).
+
 ## Repository layout
 
 ```text
