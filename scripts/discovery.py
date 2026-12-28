@@ -82,9 +82,15 @@ def classify_pr(pr, user):
         reviews = pr['reviews']
         if reviews['pageInfo']['hasNextPage'] is not False:
             reasons.append('review history incomplete')
-        if any((r.get('author') or {}).get('login','').lower() == user and
-               (r.get('commit') or {}).get('oid') == pr['headRefOid'] for r in reviews['nodes']):
-            reasons.append('review already exists on head; verify re-request')
+        for review in reviews['nodes']:
+            reviewer = (review.get('author') or {}).get('login','').lower()
+            revision = (review.get('commit') or {}).get('oid')
+            if not reviewer or (reviewer == user and not revision):
+                reasons.append('review identity or revision unknown')
+                break
+            if reviewer == user and revision == pr['headRefOid']:
+                reasons.append('review already exists on head; verify re-request')
+                break
     if pr['isDraft'] is not False:
         reasons.append('draft or unknown readiness')
     threads = pr['reviewThreads']

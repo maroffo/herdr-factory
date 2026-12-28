@@ -36,6 +36,13 @@ class Shadow(unittest.TestCase):
                        dict(reviewRequests=connection(more=True))):
             self.assertEqual(classify(dict(pr(),**update),'user')['decision'],'HOLD')
 
+    def test_unknown_review_revision_holds(self):
+        for author, commit in ((dict(login='user'),None),(None,dict(oid='abc'))):
+            previous = dict(author=author,commit=commit,state='APPROVED')
+            self.assertEqual(classify(dict(pr(),reviews=connection(previous)),'user')['decision'],'HOLD')
+        previous = dict(author=dict(login='user'),commit=dict(oid='old'),state='APPROVED')
+        self.assertEqual(classify(dict(pr(),reviews=connection(previous)),'user')['decision'],'PROPOSE_REVIEW')
+
     def test_owned_and_bot_never_merge(self):
         for item in (pr('user'),pr('dependabot','Bot'),pr('renovate','Bot')):
             item['reviewThreads'] = connection(dict(isResolved=False),more=True)
