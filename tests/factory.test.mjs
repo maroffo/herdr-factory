@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import factory from '../pi/extensions/factory.ts';
+
+const worker = {name:'test', address:'host/t1', turn:2, created:123, children:[], status:'done'};
+async function invoke(input, confirm=true) {
+  const commands = {}, calls = [];
+  factory({registerCommand:(k,v)=>commands[k]=v, exec:async (_,args)=>{
+    calls.push(args);
+    return {code:0,stdout:JSON.stringify(args[0]==='status'?{workers:[worker],machines:[]}:worker)};
+  }});
+  const ui = {confirm:async()=>confirm,notify:(message,type)=>assert.notEqual(type,'error',message),
+    select:async(_,options)=>options.find(x=>x.startsWith('host/')) || 'inspect'};
+  await commands.factory.handler(input,{hasUI:true,cwd:'/local',ui});
+  return calls;
+}
+
+test('dashboard inspection does not send anything',async()=>{
+  assert.deepEqual(await invoke(''),[['status','--json'],['inspect','--','host/t1']]);
+});
+test('remote path, literal task and multiline text',async()=>{
+  const task = 'Fix "this"; $(false)\n--name not-an-option';
+  assert.deepEqual(await invoke('start --on host --cwd "/my dir" '+task),
+    [['start','--on','host','--cwd','/my dir','--',task]]);
+});
+test('actions require confirmation',async()=>{
+  for(const action of ['resume test go','stop test','pause test'])
+    assert.deepEqual(await invoke(action,false),[['inspect','--','test']]);
+  assert.deepEqual(await invoke('start example',false),[]);
+});
+test('resume uses inspected identity and address',async()=>{
+  assert.deepEqual((await invoke('resume test next')).at(-1),['resume','--created','123','--turn','2','--','host/t1','next']);
+});

@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Pi-independent supervisor for live Herdr Factory terminals."""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HC = shutil.which('hc') or os.path.expanduser('~/.local/bin/hc')
+ORCH = 'factory-orchestrator'
+
+
+def hc(*args):
+    p = subprocess.run([HC, *args], text=True, capture_output=True, timeout=20)
+    if p.returncode:
+        sys.exit(p.stderr.strip() or p.stdout.strip() or 'hc failed')
+    return json.loads(p.stdout)
+
+
+def snapshot():
+    data = hc('ls')
+    live = [t for t in data['terminals'] if t.get('state') == 'live']
+    rows = []
+    for t in live:
+        if not (t.get('template') or '').startswith('factory-'):
+            continue
+        row = {k: t.get(k) for k in ('address','name','status','template','cwd','parent','turn','where','agent')}
+        row['children'] = [c['address'] for c in live if c.get('parent') == t['address']]
+        rows.append(row)
+    return {'workers': rows, 'machines': [{k: m.get(k) for k in ('name','state')}
+                                         for m in data.get('machines', [])]}
+
+
+def resolve(rows, key):
+    matches = [r for r in rows if key == r['address']]
+    if not matches:
+        matches = [r for r in rows if key == r['name']]
+    if not matches:
+        matches = [r for r in rows if r['template'] == ORCH and key in (r['name'] or '').split('-')]
+    if len(matches) != 1:
+        sys.exit('Target missing or ambiguous. Use an exact address from factory status.')
+    return matches[0]
+
+
+def inspect(row):
+    detail = hc('get', row['address'])
+    if (detail.get('state') != 'live' or not detail.get('created_ms') or
+            (detail.get('status') or {}).get('state') != row['status'] or
+            any(detail.get(k) != row[k] for k in ('address','name','template','turn'))):
+        sys.exit('Terminal changed. Inspect again.')
+    return dict(row, created=detail['created_ms'])
+
+
+def control(args, row):
+    if row['created'] != args.created or row['turn'] != args.turn or row['agent'] != 'pi':
+        sys.exit('Session or turn changed, or not Pi. Inspect again.')
+    addr = row['address']
+    if args.command == 'resume':
+        if row['status'] not in ('idle','done') or not args.message.strip():
+            sys.exit('Resume requires an idle/done terminal and a message.')
+        # hc 0.1.23 cannot express --if done. Recheck that state just before send.
+        guard = ['--if', 'idle'] if row['status'] == 'idle' else []
+        if not guard and inspect(row)['created'] != row['created']:
+            sys.exit('Turn changed. Inspect again.')
+        hc('send', *guard, addr, 'Follow-up: ' + args.message)
+        print('Follow-up submitted:', addr)
+    elif args.command == 'pause':
+        if row['status'] != 'working':
+            sys.exit('Not working. Nothing interrupted.')
+        hc('interrupt', addr)
+        print('Interrupt requested for this turn only:', addr)
+    else:
+        if row['children'] or args.confirm != addr:
+            sys.exit('Stop requires the exact address and no live children.')
+        hc('kill', addr)
+        print('Stop requested:', addr)
+
+
+def start(args, rows):
+    if args.on and not os.path.isabs(args.cwd or ''):
+        sys.exit('--on requires an absolute --cwd on the target machine')
+    cwd = os.path.normpath(args.cwd) if args.on else os.path.abspath(args.cwd or '.')
+    slug = re.sub('[^a-z0-9]+', '-', os.path.basename(cwd).lower())[:24].strip('-')
+    name = args.name or f'f-{slug or "job"}-orch'
+    if not re.fullmatch('[a-z0-9_-]{1,32}', name) or not args.task.strip():
+        sys.exit('Provide a task and a valid hc name (1-32 lowercase letters, digits, _ or -)')
+    for t in rows:
+        if t['address'].rpartition('/')[0] != (args.on or ''):
+            continue
+        if name == t['name'] or (not args.name and t['cwd'] == cwd and t['template'] == ORCH):
+            sys.exit(f"Already live: {t['address']} {t['name']}. Resume or specify a distinct --name.")
+    remote = ['--on', args.on] if args.on else []
+    result = hc('run', '--bg', '--json', '--keep', '--no-parent', '--name', name,
+                '--cwd', cwd, *remote, '--', ORCH, args.task)
+    addr = result['address']
+    if args.on and '/' not in addr:
+        addr = f'{args.on}/{addr}'
+    print(f'Spawned {name}: {addr}. Check factory status before retrying.')
+    app = shutil.which('herdr-app')
+    if not args.no_tab and app:
+        try:
+            p = subprocess.run([app, 'do', 'terminal.keep', '--terminal', addr, '--place', 'tab'],
+                               timeout=5, capture_output=True)
+            if not p.returncode:
+                print('Tab requested; visibility not confirmed.')
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    print('No automatic tab. Use /factory open from the desktop.')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('status').add_argument('--json', action='store_true')
+    run = commands.add_parser('start', aliases=['run'])
+    run.add_argument('task')
+    run.add_argument('--on')
+    run.add_argument('--cwd')
+    run.add_argument('--name')
+    run.add_argument('--no-tab', action='store_true')
+    for action in ('inspect','resume','pause','stop'):
+        p = commands.add_parser(action)
+        p.add_argument('target')
+        if action != 'inspect':
+            p.add_argument('--created', type=int, required=True)
+            p.add_argument('--turn', type=int, required=True)
+        if action == 'stop':
+            p.add_argument('--confirm', required=True)
+        if action == 'resume':
+            p.add_argument('message')
+    args = parser.parse_args()
+    data = snapshot()
+    rows = data['workers']
+    if args.command == 'status':
+        if args.json:
+            print(json.dumps(data))
+        else:
+            print('ADDRESS\tSTATUS\tROLE\tNAME\tCWD')
+            for t in rows:
+                print(*(t[k] or '-' for k in ('address','status','template','name','cwd')), sep='\t')
+    elif args.command in ('start','run'):
+        start(args, rows)
+    else:
+        row = inspect(resolve(rows, args.target))
+        if args.command == 'inspect':
+            print(json.dumps(row))
+        else:
+            control(args, row)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
+        sys.exit(f'{type(error).__name__}: check hc ls before retrying.')

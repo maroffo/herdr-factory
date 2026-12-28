@@ -7,6 +7,28 @@ Software factory built on **Pi** and **herdr-core (`hc`)**, designed so the exac
 
 > **Core principle:** Never let a model own state, budget, or authority — and never couple orchestration to a specific UI. `herdr-core` owns persistent terminals and live supervision; `pi` provides the specialized agents; Bridles (when enabled) owns deterministic delivery gates.
 
+## Control the factory inside Pi
+
+Run `./scripts/install.sh` on each host, then `/reload` in Pi. Requires Python 3, Pi with extensions enabled, `hc` and the role dependencies on the execution host. Use `hc machine add` on the desktop for remote hosts. The extension adds no model tools and invokes the Python CLI directly.
+
+```text
+/factory
+/factory start --name docs-check Review the README only
+/factory start --on server --cwd "/home/me/my project" --name docs-remote Review the README only
+/factory status
+/factory inspect docs-check
+/factory open docs-check
+/factory pause docs-check
+/factory resume docs-check Report the remaining blockers
+/factory stop docs-check
+```
+
+The menu is a refreshable snapshot, not a background poller. Pick a worker or start a job. `/factory-status` is an alias. An exact address wins over a name, then a unique hyphen-delimited orchestrator name segment. Unrecognized text is a proposed new task; check the confirmation. Without a name, startup refuses an existing orchestrator in the same directory on that machine. Named jobs may share a directory: check ownership first. `open` needs Herdr App on the machine running Pi. `inspect` shows metadata, not transcript contents.
+
+`done` means the turn ended, not that delivery passed. `pause` interrupts only one working turn (not child processes or external jobs); `resume` sends a follow-up to a live idle/done Pi, not a restored checkpoint. `stop` ends a single process and refuses live children. Pi asks for confirmation before these actions. Freshness checks are best effort: hc does not atomically bind commands to a turn. Do not operate the same terminal from multiple controllers. No automatic trust, PR or merge authorization is granted.
+
+CLI: `factory status [--json]`, `factory inspect NAME`, `factory start [options] -- 'task'` (`run` alias). Control commands require the inspected `--created` and `--turn` values; stop also needs `--confirm ADDRESS`. Test with `python3 -B -m unittest discover -s tests`.
+
 ## Repository layout
 
 ```text
