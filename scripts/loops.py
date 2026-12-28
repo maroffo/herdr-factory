@@ -18,7 +18,7 @@ import time
 POLICY = Path.home()/'.config/herdr-factory/loops.json'
 STATE = Path.home()/'.local/state/herdr-factory/loops'
 STOP = STATE/'STOP'
-scan = runpy.run_path(str(Path(__file__).with_name('discovery.py')))['scan']
+discovery = runpy.run_path(str(Path(__file__).with_name('discovery.py')))
 TASKS = {'reviews':'review', 'prs':'diagnose', 'backlog':'plan'}
 PROMPTS = {
     'review':'Adversarial correctness review. Cite changed lines, counterexamples and tests to validate. Separate proven findings from hypotheses. No invented runs or approvals.',
@@ -102,10 +102,16 @@ def propose(row, p):
     return 'AWAITING_APPROVAL' if rule['mode']=='assisted' else 'QUEUED'
 
 
+def check_stop():
+    require(not stopped())
+
+
 def inventory(p,repo):
-    report = scan(repo,'scan',p['user'])
-    require(report['repository_id']==p['repositories'][repo]['id'])
-    for row in report['items']:
+    rule = p['repositories'][repo]
+    identity, rows = discovery['scan_repo'](repo,'scan',p['user'],before_request=check_stop,
+                                            bind_inputs=bool(rule['actions']))
+    require(identity==rule['id'])
+    for row in rows:
         require(row['repo']==repo)
         status = propose(row,p)
         key = hashlib.sha256(encoded([p,row])).hexdigest()[:24]
@@ -122,6 +128,7 @@ def inventory(p,repo):
 
 
 def github(path):
+    check_stop()
     r = subprocess.run(['gh','api','--hostname','github.com','--method','GET',path],
                        capture_output=True,check=True,timeout=20)
     return json.loads(r.stdout)
@@ -134,6 +141,7 @@ def context(item,row):
     path = f"repos/{item['repo']}/{endpoint}/{item['number']}"
     data = github(path)
     require(data['node_id']==item['subject'] and data['state']=='open')
+    require(row['text_updated']==data['updated_at'] and row['text_digest']==discovery['text_digest'](data))
     packet = dict(facts=row,title=data['title'],body=data['body'])
     if pr:
         require(data['head']['sha']==row['head'] and data['base']['sha']==row['base'] and data['draft'] is False)
@@ -143,7 +151,7 @@ def context(item,row):
         packet['diff']=[dict(path=f['filename'],patch=f['patch']) for f in files]
         after = github(path)
         require(after['head']['sha']==row['head'] and after['base']['sha']==row['base'] and
-                after['updated_at']==data['updated_at'])
+                after['updated_at']==data['updated_at'] and discovery['text_digest'](after)==row['text_digest'])
     else:
         require(data['updated_at']==row['updated'] and not data['assignees'] and 'pull_request' not in data)
     require(len(encoded(packet))<=60000)

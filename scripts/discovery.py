@@ -1,4 +1,5 @@
 """GitHub shadow discovery. No model calls, writes or checkout."""
+import hashlib
 import json
 import re
 import subprocess
@@ -19,9 +20,15 @@ ISSUE_FIELDS = '''
 '''
 
 
-def fetch(repo, connection):
+def text_digest(data):
+    return hashlib.sha256(json.dumps([data['title'],data['body'] or '']).encode()).hexdigest()
+
+
+def fetch(repo, connection, before_request=None, bind_inputs=False):
     owner, name = repo.split('/')
     fields = PR_FIELDS if connection == 'pullRequests' else ISSUE_FIELDS
+    if bind_inputs:
+        fields += ' title body updatedAt '
     query = '''query($owner:String!, $name:String!, $after:String) {
       repository(owner:$owner, name:$name) { id nameWithOwner
         %s(first:25, after:$after, states:OPEN, orderBy:{field:CREATED_AT,direction:ASC}) {
@@ -29,16 +36,18 @@ def fetch(repo, connection):
         }
       }
     }''' % (connection, fields)
-    return pages(query, ['-f','owner='+owner,'-f','name='+name], ('repository',), connection, repo)
+    return pages(query, ['-f','owner='+owner,'-f','name='+name], ('repository',), connection, repo, before_request)
 
 
-def pages(query, variables, path, connection, repo=None):
+def pages(query, variables, path, connection, repo=None, before_request=None):
     cursor = expected = repo_id = None
     nodes = {}
     while True:
         args = ['gh','api','graphql','--hostname','github.com','-f','query='+query,*variables]
         if cursor:
             args += ['-f','after='+cursor]
+        if before_request:
+            before_request()
         p = subprocess.run(args,capture_output=True,text=True,timeout=20)
         if p.returncode:
             raise ValueError('GitHub query failed')
@@ -164,19 +173,25 @@ def classify_repo(identity, repo, prs, issues, view, user):
     return [dict(row,repo=repo,repository_id=identity) for row in items]
 
 
-def scan_repo(repo, view, user, identity=None):
+def scan_repo(repo, view, user, identity=None, *, before_request=None, bind_inputs=False):
     prs, issues = [], []
     if view != 'backlog':
-        found, prs = fetch(repo,'pullRequests')
+        found, prs = fetch(repo,'pullRequests',before_request,bind_inputs)
         if identity and identity != found:
             raise ValueError('Repository changed')
         identity = found
     if view in ('scan','backlog'):
-        found, issues = fetch(repo,'issues')
+        found, issues = fetch(repo,'issues',before_request,bind_inputs)
         if identity and identity != found:
             raise ValueError('Repository changed')
         identity = found
-    return identity, classify_repo(identity,repo,prs,issues,view,user)
+    items = classify_repo(identity,repo,prs,issues,view,user)
+    if bind_inputs:
+        sources = {node['id']:node for node in prs+issues}
+        for item in items:
+            node = sources[item['id']]
+            item.update(text_digest=text_digest(node), text_updated=node['updatedAt'])
+    return identity, items
 
 
 def scan_org(owner, view, user):

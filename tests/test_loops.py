@@ -36,8 +36,8 @@ class Loops(unittest.TestCase):
         self.policy=dict(host=socket.gethostname().split('.')[0],user='owner',max_jobs_per_day=5,
                          repositories={'owner/demo':self.rule})
         self.file=self.dir/'loops.json'
+        self.api['discovery']['scan_repo']=Mock(side_effect=lambda *a,**k:('R',self.items))
         self.api.update(STATE=self.dir,POLICY=self.file,STOP=self.dir/'STOP',
-                        scan=Mock(side_effect=lambda *a:dict(repository_id='R',items=self.items)),
                         github=Mock(return_value=dict(login='owner')),context=Mock(return_value={'facts':'input'}),
                         infer=Mock(return_value='private output'))
         self.persist()
@@ -108,6 +108,36 @@ class Loops(unittest.TestCase):
         self.assertEqual(self.tick()[0]['status'],'PENDING')
         self.assertEqual(self.api['infer'].call_count,1)
 
+    def test_assisted_body_change_invalidates_key(self):
+        self.rule['mode']='assisted'
+        self.persist()
+        row=dict(pr(),text_digest='initial',text_updated='same-second')
+        self.items=[row]
+        key=self.tick()[0]['key']
+        row['text_digest']='changed'
+        with self.assertRaises(SystemExit):
+            self.tick(key)
+        self.api['infer'].assert_not_called()
+
+    def test_github_stop_and_revision_guard(self):
+        api=runpy.run_path(str(SCRIPT))['context'].__globals__
+        api['STOP']=self.dir/'STOP'
+        data=dict(node_id='PR',state='open',title='test',body='original',updated_at='now',draft=False,
+                  head=dict(sha='a'*40),base=dict(sha='b'*40),changed_files=1)
+        row=dict(pr(),text_updated='now',text_digest=api['discovery']['text_digest'](data))
+        item=dict(repo='owner/demo',number=2,subject='PR',action='review')
+        def stop(*args,**kwargs):
+            api['STOP'].touch()
+            return Mock(stdout=json.dumps(data))
+        with patch.object(subprocess,'run',return_value=Mock(stdout=json.dumps(dict(data,body='changed')))) as gh:
+            with self.assertRaises(ValueError):
+                api['context'](item,row)
+            self.assertEqual(gh.call_count,1)
+        with patch.object(subprocess,'run',side_effect=stop) as gh:
+            with self.assertRaises(ValueError):
+                api['context'](item,row)
+            self.assertEqual(gh.call_count,1)
+
     def test_request_removed_before_dispatch(self):
         self.items=[pr()]
         self.api['context'].side_effect=lambda *a:self.items.clear()
@@ -151,7 +181,7 @@ args=sys.argv
 if 'graphql' in args:
     assert 'mutation' not in ' '.join(args)
     pr='pullRequests(' in ' '.join(args)
-    node=dict(id='I1',number=1,updatedAt='time',blockedBy=dict(totalCount=0,nodes=[]),
+    node=dict(id='I1',number=1,title='demo',body='synthetic',updatedAt='time',blockedBy=dict(totalCount=0,nodes=[]),
               closedByPullRequestsReferences=dict(totalCount=0),assignees=dict(totalCount=0))
     page=dict(totalCount=0 if pr else 1,nodes=[] if pr else [node],pageInfo=dict(hasNextPage=False))
     repo=dict(id='R',nameWithOwner='owner/demo')
