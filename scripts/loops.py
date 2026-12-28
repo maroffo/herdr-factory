@@ -216,11 +216,15 @@ def patch_path(subject):
 def write_patch(item,row,p,job,grant):
     key = item['key']
     path = patch_path(item['subject'])
+    def authorized():
+        require(policy()==p and load(STATE/(key+'.job'))==job and load(grant_for(key))==grant)
+        check_stop()
+
     def guard():
+        authorized()
         current(item,p)
-        require(load(grant_for(key))==grant and load(STATE/(key+'.job'))==job)
         worker['base_current'](github,grant)
-        require(not stopped() and policy()==p and load(grant_for(key))==grant and load(STATE/(key+'.job'))==job)
+        authorized()
     require(not os.path.lexists(path) and job['key']==key and job['subject']==item['subject'])
     worker['validate'](grant,job,hashlib.sha256(encoded(job)).hexdigest())
     guard()
@@ -230,7 +234,7 @@ def write_patch(item,row,p,job,grant):
     guard()
     intent = dict(key=key,subject=item['subject'],day=today(),grant=grant,status='PATCH_PENDING')
     save(path,intent)
-    check_stop()
+    authorized()
     response = infer('writer',packet)
     diff = worker['render'](packet['files'],response,unique)
     guard()

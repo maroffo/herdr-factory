@@ -285,6 +285,17 @@ print('private critique' if 'draft' in packet else 'private plan')
         self.assertEqual(self.tick()[0]['status'],'PATCH_PENDING')
         self.assertEqual(self.api['infer'].call_count,1)
 
+    def test_writer_grant_revocation_at_intent(self):
+        self.prepare_writer()
+        save=self.api['save']
+        def revoke(path,data):
+            save(path,data)
+            if data.get('status')=='PATCH_PENDING':
+                self.scope.unlink()
+        self.api['save']=revoke
+        self.assertEqual(self.tick()[0]['status'],'PATCH_PENDING')
+        self.api['infer'].assert_not_called()
+
     def test_writer_grant_revocation_during_call(self):
         self.prepare_writer()
         def revoke(*args):
