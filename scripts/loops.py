@@ -240,7 +240,8 @@ def write_patch(item,row,p,job,grant):
     guard()
     audit = infer('audit',dict(packet,patch=diff))
     guard()
-    save(path,dict(intent,status='PATCH_DRAFT',patch=diff,audit=audit))
+    save(path,dict(intent,status='PATCH_DRAFT',patch=diff,audit=audit,
+                   replacements=json.loads(response,object_pairs_hook=unique)))
 
 
 def tick(approval=None,patch_key=None):

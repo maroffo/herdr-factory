@@ -32,7 +32,7 @@ class Trial(unittest.TestCase):
         self.job=dict(key=KEY,repo='owner/demo',subject='I1',action='plan',status='DRAFT',number=1)
         self.grant=dict(job_sha256=self.digest(self.job),repo='owner/demo',subject='I1',base=BASE,files=['total.js'])
         diff=self.api['worker']['render']({'total.js':BEFORE},json.dumps({'total.js':AFTER}),dict)
-        self.receipt=dict(key=KEY,subject='I1',status='PATCH_DRAFT',grant=self.grant,patch=diff,audit='synthetic')
+        self.receipt=dict(key=KEY,subject='I1',status='PATCH_DRAFT',grant=self.grant,patch=diff,audit='synthetic',replacements={'total.js':AFTER})
         self.spec=dict(image='sha256:'+'1'*64,patch_sha256=self.digest(self.receipt),entry='total.js',cases=[
             dict(stdin='[2,3]',before='-1\n',after='5\n'),dict(stdin='[8,0]',before='8\n',after='8\n')])
         self.save(self.root/(KEY+'.job'),self.job)
@@ -70,6 +70,24 @@ class Trial(unittest.TestCase):
 
     def test_altered_patch_or_audit_invalidates_profile(self):
         self.save(self.root/'patch.json',dict(self.receipt,audit='revised'))
+        with self.assertRaises(ValueError):
+            self.trial()
+        self.api['execute'].assert_not_called()
+
+    def test_digest_matched_extra_file_never_executes(self):
+        self.receipt['patch']+='--- /dev/null\n+++ b/extra.js\n@@ -0,0 +1 @@\n+extra\n'
+        self.spec['patch_sha256']=self.digest(self.receipt)
+        self.save(self.root/'patch.json',self.receipt)
+        self.save(self.profile,self.spec)
+        with self.assertRaises(ValueError):
+            self.trial()
+        self.api['execute'].assert_not_called()
+
+    def test_digest_matched_extra_replacement_never_executes(self):
+        self.receipt['replacements']['extra.js']='out of scope\n'
+        self.spec['patch_sha256']=self.digest(self.receipt)
+        self.save(self.root/'patch.json',self.receipt)
+        self.save(self.profile,self.spec)
         with self.assertRaises(ValueError):
             self.trial()
         self.api['execute'].assert_not_called()

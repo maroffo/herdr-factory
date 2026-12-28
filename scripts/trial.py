@@ -144,6 +144,11 @@ def trial(key,expected):
     fresh()
     check_image(spec['image'])
     files = worker['sources'](loops['github'],grant)
+    require(set(files)==set(grant['files']))
+    # Never execute opaque receipt diff bytes. Rebuild the only permitted diff from
+    # pinned base blobs and validated, in-scope writer replacements.
+    patch = worker['render'](files,json.dumps(receipt.get('replacements')),loops['unique'])
+    require(patch==receipt['patch'])
     fresh()
     record = dict(key=key,status='TRIAL_PENDING',profile=expected,base=grant['base'],patch_sha256=digest(receipt),
                   prefix='factory-trial-'+secrets.token_hex(10),observations=[])
@@ -151,7 +156,7 @@ def trial(key,expected):
     for phase in ('before','after'):
         for index,case in enumerate(spec['cases']):
             guard()
-            output = execute(spec,files,receipt['patch'] if phase=='after' else '',case['stdin'],
+            output = execute(spec,files,patch if phase=='after' else '',case['stdin'],
                              f"{record['prefix']}-{phase}-{index}",guard)
             ok = output==case[phase].encode()
             record['observations'].append(dict(phase=phase,index=index,matched=ok,stdout_sha256=hashlib.sha256(output).hexdigest()))
