@@ -28,6 +28,10 @@ def require(value):
         raise ValueError('incomplete lab evidence')
 
 
+def exact_int(value,expected):
+    return type(value) is int and value==expected
+
+
 def brief(repo,base):
     return dict(version=1,id=ID,repo=str(repo),target='main',base=base,
         goal='For two trusted small decimal integer literals (no leading zeros), print their sum and a newline, not their difference. Only internal synthetic inputs; no parsing or validation changes.',
@@ -57,7 +61,7 @@ def evidence(job,head,closed=False):
     def rows(kind):
         return [event['data'] for event in history if event['kind']==kind]
     lease = rows('lease')[0]
-    require(lease['generation']==rows('candidate')[0]['generation']==1 and lease['writer']=='manual')
+    require(exact_int(lease['generation'],1) and exact_int(rows('candidate')[0]['generation'],1) and lease['writer']=='manual')
     require(lease['base']==lease['head']!=head and re.fullmatch('[a-f0-9]{40}',lease['base']))
     require(rows('candidate')[0]['writer']=='manual' and rows('candidate')[0]['files']==2)
     spec = job/'brief.json'
@@ -70,15 +74,17 @@ def evidence(job,head,closed=False):
     red = rows('red')[0]
     proof, = red['proofs']
     require(red['outcome']==proof['outcome']=='pass' and proof['test']=='tests/sum.sh' and
-            proof['before']==1 and proof['after']==0)
-    require(rows('secrets')[0]['outcome']=='pass' and rows('secrets')[0]['findings']==0)
+            exact_int(proof['before'],1) and exact_int(proof['after'],0))
+    require(rows('secrets')[0]['outcome']=='pass' and exact_int(rows('secrets')[0]['findings'],0))
     checks = rows('check')
     require(sorted(c['name'] for c in checks)==['examples','unit'] and
-            all(c['outcome']=='pass' and c['exit']==0 for c in checks))
+            all(c['outcome']=='pass' and exact_int(c['exit'],0) for c in checks))
     require(next(c for c in checks if c['name']=='examples')['controls']=='pass')
     review = rows('review')[0]
-    require(review['role']=='reviewer' and review['model'] and review['sandbox'] and
-            review['verdict']=='approve' and not review['blocking'])
+    require(rows('ask')[0]['step']=='review' and rows('ask')[0]['role']=='reviewer')
+    require(all(isinstance(value,str) and value.isprintable() and value.strip()==value and value
+                for value in (review['model'],review['sandbox'])))
+    require(review['role']=='reviewer' and review['verdict']=='approve' and review['blocking']==[])
     require(rows('packet')[0]['sha256']==sha(job/'handoff.md'))
     packet = json.loads((job/'acceptance.json').read_bytes())
     require(packet['job']==ID and packet['mode']=='supervised' and packet['brief']==digest and
@@ -89,7 +95,7 @@ def evidence(job,head,closed=False):
             all(c['outcome']=='pass' for c in requirement['evidence']))
     for check in definition['checks']:
         item = next(c for c in requirement['evidence'] if c['check']==check['name'])
-        require(item['kind']==check['kind'] and item['passed']==item['runs']==1 and
+        require(item['kind']==check['kind'] and exact_int(item['passed'],1) and exact_int(item['runs'],1) and
                 item['command_sha256']==hashlib.sha256(check['cmd'].encode()).hexdigest())
         if check['kind']=='accept':
             require(item['controls']=='pass')

@@ -79,6 +79,16 @@ class Lab(unittest.TestCase):
             with self.subTest(change=change),patch.dict(data,change),self.assertRaises(ValueError):
                 self.verify()
 
+    def test_malformed_review_evidence(self):
+        for change in (dict(blocking=None),dict(blocking=False),dict(sandbox='   '),dict(model='\n'),dict(model=7)):
+            with self.subTest(change=change),patch.dict(self.history[9]['data'],change),self.assertRaises(ValueError):
+                self.verify()
+
+    def test_caller_store_stop_prevents_admission(self):
+        (self.root/'stop').touch()
+        with patch.dict('os.environ',BRIDLES_DELIVER=str(self.root)),self.assertRaises(ValueError):
+            self.api['unlocked'](self.root/'new')
+
     def test_incomplete_or_changed_handoff(self):
         self.history.pop()
         with self.assertRaises(ValueError):
