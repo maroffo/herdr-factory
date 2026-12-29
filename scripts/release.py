@@ -28,6 +28,12 @@ QUERY = '''query($owner:String!, $name:String!, $branch:String!, $source:String!
         isInMergeQueue isMergeQueueEnabled mergeQueueEntry { id } autoMergeRequest { enabledAt }
         reviewDecision mergeable mergeStateStatus reviewRequests(first:1) { totalCount }
         reviewThreads(first:100) { totalCount nodes { isResolved } }
+        timelineItems(first:3,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT,MERGED_EVENT]) {
+          totalCount nodes { __typename
+            ... on AddedToMergeQueueEvent { mergeQueue { id } enqueuer { login } }
+            ... on MergedEvent { commit { oid } }
+          }
+        }
         commits(last:1) { nodes { commit { oid statusCheckRollup { state } } } }
         mergeCommit { oid tree { oid } parents(first:1) { nodes { oid } } }
       }
@@ -108,6 +114,18 @@ def snapshot(p,ticket):
     return r
 
 
+def queue_history(pr,r,user,merged):
+    timeline = pr['timelineItems']
+    entries = timeline['nodes']
+    expected = ['AddedToMergeQueueEvent'] + (['MergedEvent'] if merged else [])
+    require(timeline['totalCount']==len(entries) and [e['__typename'] for e in entries]==expected)
+    require(entries[0]['mergeQueue']['id']==r['mergeQueue']['id'] and entries[0]['enqueuer']['login']==user)
+    if merged:
+        require(entries[1]['commit']['oid']==pr['mergeCommit']['oid'])
+    else:
+        require(pr['isInMergeQueue'] is True)
+
+
 def decide(p,ticket,state,r):
     release = p['repositories'][ticket['repo']]['release']
     actions = release['actions']
@@ -126,6 +144,7 @@ def decide(p,ticket,state,r):
     unresolved = any(t['isResolved'] is not True for t in threads['nodes'])
     if pr['state']=='MERGED':
         require(state['stage']=='QUEUED' and not unresolved)
+        queue_history(pr,r,p['user'],True)
         merge = pr['mergeCommit']
         require(merge['oid']==target and re.fullmatch('[a-f0-9]{40}',target) and
                 merge['parents']['nodes']==[{'oid':base}] and merge['tree']['oid']==r['candidate']['tree']['oid'])
@@ -134,12 +153,13 @@ def decide(p,ticket,state,r):
         return 'deploy',target
     require(pr['state']=='OPEN' and r['source']['target']['oid']==head and pr['baseRefOid']==target==base)
     if state['stage']=='QUEUED':
-        require(pr['isInMergeQueue'] is True and pr['mergeQueueEntry']['id']==state['entry'])
+        queue_history(pr,r,p['user'],False)
+        require(pr['mergeQueueEntry']['id']==state['entry'])
         return 'WAIT_QUEUE',None
     require(state['stage']=='OPENED' and pr['autoMergeRequest'] is None and pr['isInMergeQueue'] is False)
     if 'enqueue' not in actions:
         return 'PR_ONLY',None
-    require(pr['isMergeQueueEnabled'] is True)
+    require(pr['isMergeQueueEnabled'] is True and pr['timelineItems']=={'totalCount':0,'nodes':[]})
     commit, = pr['commits']['nodes']
     require(commit['commit']['oid']==head)
     if (pr['reviewDecision']!='APPROVED' or pr['reviewRequests']['totalCount']!=0 or
@@ -199,7 +219,18 @@ def step(head,expected=None):
         return status
     if state['stage']=='DEPLOYMENT_REPORTED_SUCCESS':
         return state['stage']
-    action,subject = decide(p,ticket,state,snapshot(p,ticket))
+    r = snapshot(p,ticket)
+    if state['stage']=='QUEUED':
+        try:
+            pr, = r['pullRequests']['nodes']
+            require(pr['state'] in ('OPEN','MERGED') and pr['id']==state['pr'])
+            queue_history(pr,r,p['user'],pr['state']=='MERGED')
+            if pr['state']=='OPEN':
+                require(pr['mergeQueueEntry']['id']==state['entry'])
+        except loops['ERRORS']:
+            save(path,dict(state,pending='queue reconciliation'))
+            raise
+    action,subject = decide(p,ticket,state,r)
     if action not in ('open','enqueue','deploy'):
         return action
     require(action in release['actions'])
@@ -211,13 +242,13 @@ def step(head,expected=None):
             require(record['repository_id']!=ticket['repository_id'] or record['day']!=day)
         state.update(day=day,repository_id=ticket['repository_id'])
     require(authorized(head)==(p,ticket))
-    require(decide(p,ticket,state,snapshot(p,ticket))==(action,subject))
+    save(path,dict(state,pending=action))
+    require(authorized(head)==(p,ticket))
     if action=='deploy':
         path_query = f"repos/{ticket['repo']}/deployments?sha={subject}&environment={release['environment']}&per_page=1"
         require(api(path_query)==[])
-        # Do not silently deploy a different branch tip or an unverified merge tree.
-        require(decide(p,ticket,state,snapshot(p,ticket))==(action,subject))
-    save(path,dict(state,pending=action))
+    # Revalidate remote gates after persisting intent, not just at planning time.
+    require(decide(p,ticket,state,snapshot(p,ticket))==(action,subject))
     require(authorized(head)==(p,ticket))
     change = effect(action,subject,ticket,release)
     save(path,dict(state,**change))
@@ -231,7 +262,8 @@ def run(argv):
     parser.add_argument('--ticket')
     args = parser.parse_args(argv)
     try:
-        if args.command=='policy' and args.head is None:
+        if args.command=='policy':
+            require(args.head is None and args.ticket is None)
             print('Policy SHA-256:',digest(loops['policy']()))
             return
         require(args.head and re.fullmatch('[a-f0-9]{40}',args.head))
@@ -247,6 +279,7 @@ def run(argv):
             stage = load(path) if path.exists() else {'stage':'NOT_STARTED'}
             print('HOLD: unresolved '+stage['pending'] if 'pending' in stage else stage['stage'],args.head)
             return
+        require(args.command in ('step','watch'))
         STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
         with (STATE/(args.head+'.release-lock')).open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

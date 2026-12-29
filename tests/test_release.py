@@ -49,7 +49,7 @@ class Release(unittest.TestCase):
         self.pr=dict(id='PR',number=5,state='OPEN',isDraft=False,author=dict(login='owner'),headRepository=dict(id='R'),
                      headRefName='factory/'+HEAD,headRefOid=HEAD,baseRefName='main',baseRefOid=BASE,
                      isInMergeQueue=False,isMergeQueueEnabled=True,autoMergeRequest=None,reviewDecision='APPROVED',
-                     mergeable='MERGEABLE',mergeStateStatus='CLEAN',reviewRequests=dict(totalCount=0),
+                     timelineItems=dict(totalCount=0,nodes=[]),mergeable='MERGEABLE',mergeStateStatus='CLEAN',reviewRequests=dict(totalCount=0),
                      reviewThreads=dict(totalCount=0,nodes=[]),commits=dict(nodes=[dict(commit=dict(oid=HEAD,statusCheckRollup=dict(state='SUCCESS')))]))
         self.calls=[]
         self.deployments=[]
@@ -66,7 +66,8 @@ class Release(unittest.TestCase):
                 self.repo['pullRequests']=dict(totalCount=1,nodes=[self.pr])
                 return dict(data=dict(createPullRequest=dict(pullRequest=self.pr)))
             self.assertEqual(query,self.api['QUEUE'])
-            self.pr.update(isInMergeQueue=True,mergeQueueEntry=dict(id='E'))
+            self.pr.update(isInMergeQueue=True,mergeQueueEntry=dict(id='E'),timelineItems=dict(totalCount=1,nodes=[
+                {'__typename':'AddedToMergeQueueEvent','mergeQueue':{'id':'Q'},'enqueuer':{'login':'owner'}}]))
             return dict(data=dict(enqueuePullRequest=dict(mergeQueueEntry=dict(id='E',headCommit=dict(oid=HEAD)))))
         if path=='repos/owner/demo/branches/main': return dict(protected=True)
         if 'deployments?' in path: return self.deployments
@@ -84,6 +85,11 @@ class Release(unittest.TestCase):
         self.assertEqual(self.step(),'OPENED')
         self.assertEqual(self.step(),'QUEUED')
         self.assertEqual(self.step(),'WAIT_QUEUE')
+        self.mark_merged()
+
+    def mark_merged(self):
+        self.pr['timelineItems']['nodes'].append({'__typename':'MergedEvent','commit':{'oid':MERGE}})
+        self.pr['timelineItems']['totalCount']+=1
         self.repo.update(source=None,target=dict(target=dict(oid=MERGE)))
         self.pr.update(state='MERGED',isInMergeQueue=False,mergeCommit=dict(oid=MERGE,tree=dict(oid='tree'),parents=dict(nodes=[dict(oid=BASE)])))
 
@@ -168,6 +174,34 @@ class Release(unittest.TestCase):
         with patch.dict(self.repo,pullRequests=dict(totalCount=1,nodes=[self.pr])),self.assertRaises(ValueError): self.step()
         with patch.dict(self.repo,mergeQueue=None),self.assertRaises(TypeError): self.step()
         self.assertFalse(self.calls)
+
+    def test_policy_with_extra_argument_never_dispatches(self):
+        with self.assertRaises(SystemExit): self.api['run'](['policy',HEAD])
+        self.assertFalse(self.calls)
+
+    def test_lost_approval_at_intent_blocks_queue(self):
+        self.step()
+        def changed(path,data):
+            self.save(path,data)
+            self.pr['reviewDecision']='CHANGES_REQUESTED'
+        with patch.dict(self.api,save=changed),self.assertRaises(ValueError): self.step()
+        self.assertEqual(len(self.calls),1)
+
+    def test_observed_queue_removal_latches_hold(self):
+        self.step()
+        self.step()
+        self.pr.update(isInMergeQueue=False,mergeQueueEntry=None)
+        with self.assertRaises(ValueError): self.step()
+        self.mark_merged()
+        with self.assertRaises(ValueError): self.step()
+        self.assertEqual(len(self.calls),2)
+
+    def test_unobserved_removal_in_timeline_blocks_deploy(self):
+        self.merged()
+        self.pr['timelineItems']['nodes'].insert(1,{'__typename':'RemovedFromMergeQueueEvent'})
+        self.pr['timelineItems']['totalCount']=3
+        with self.assertRaises(ValueError): self.step()
+        self.assertEqual(len(self.calls),2)
 
     def test_changed_confirmed_ticket_does_not_open(self):
         with self.assertRaises(ValueError): self.api['step'](HEAD,'0'*64)
