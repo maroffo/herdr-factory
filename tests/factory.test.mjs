@@ -7,6 +7,7 @@ async function invoke(input, confirm=true) {
   const commands = {}, calls = [];
   factory({registerCommand:(k,v)=>commands[k]=v, exec:async (_,args)=>{
     calls.push(args);
+    if(args[0]==='release' && args[1]==='plan') return {code:0,stdout:`Ticket: ${'c'.repeat(64)}`};
     if(args[0]==='trial' && args[1]==='plan') return {code:0,stdout:`${args[2]}.json ${'b'.repeat(64)}\n${args[2]}.brief.json ${'c'.repeat(64)}`};
     return {code:0,stdout:JSON.stringify(args[0]==='status'?{workers:[worker],machines:[]}:worker)};
   }});
@@ -37,6 +38,12 @@ test('organization, project and controller views are read-only commands',async()
   assert.deepEqual(await invoke('scan org:example'),[['scan','org:example']]);
   assert.deepEqual(await invoke('backlog project:example/23'),[['backlog','project:example/23']]);
   assert.deepEqual(await invoke('bridles'),[['bridles']]);
+});
+test('supervised release confirms the exact ticket for a single live action',async()=>{
+  const head='a'.repeat(40);
+  assert.deepEqual(await invoke(`release status ${head}`),[['release','status',head]]);
+  assert.deepEqual(await invoke(`release step ${head}`,false),[['release','plan',head]]);
+  assert.deepEqual(await invoke(`release step ${head}`),[['release','plan',head],['release','step',head,'--ticket','c'.repeat(64)]]);
 });
 test('lab is read-only by default and requires confirmation for a synthetic run',async()=>{
   assert.deepEqual(await invoke('lab'),[['lab','status']]);

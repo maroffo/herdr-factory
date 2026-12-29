@@ -50,6 +50,10 @@ Top-level results are paginated; nested PR lists are capped at 50 each. `threads
 
 `/factory lab` verifies historical evidence from a separate [supervised delivery lab](bridles/README.md#supervised-delivery-lab). `/factory lab run` explicitly exercises a fixed synthetic repository through a sandbox review, local confirmation and close. It cannot target a user repository.
 
+## Supervised releases (opt-in GitHub writes)
+
+A supervised writer can hand off a verified, published branch to `factory release watch HEAD`. For explicitly factory-owned changes it opens a PR, waits for checks and reviews, enters GitHub's merge queue, then requests deployment of the verified merge SHA through a configured receiver. No owner fallback or unsigned Bridles publication. Read [setup, evidence contract and recovery](docs/supervised-release.md) before enabling writes.
+
 ## Optional analysis scheduler
 
 `/factory loops` opens the local controls for three opt-in analysis loops. Modes are `shadow`, `assisted` and `autonomous` per explicit repository. One controller can draft PR diagnostics, requested reviews and issue plans with an independent model critique. An additional issue-specific grant enables a tool-free writer to generate a private patch against selected files. `/factory trial` can test a granted Node CLI patch in disposable local containers and request an offline Bridles draft preflight. No GitHub writes, checkout changes or merge. No background service starts automatically. Read [policy, provider disclosure, stop switch and recovery](docs/loops.md) before enabling any action.

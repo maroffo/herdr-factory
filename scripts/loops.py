@@ -72,7 +72,19 @@ def policy():
     ids = set()
     for repo, rule in p['repositories'].items():
         require(re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_.-]+',repo) and repo.split('/')[1] not in ('.','..'))
-        require(set(rule)=={'id','mode','owner','actions'})
+        require(set(rule)-{'release'}=={'id','mode','owner','actions'})
+        if 'release' in rule:
+            require(rule['owner']=='factory' and rule['mode']=='autonomous')
+            release = rule['release']
+            require(set(release)=={'writer','target','environment','production','actions','receiver_id'})
+            if 'deploy' in release['actions']:
+                require(type(release['receiver_id']) is int and release['receiver_id']>0)
+            else:
+                require(release['receiver_id'] is None)
+            require(release['writer']=='supervised' and type(release['production']) is bool)
+            require(release['actions'] in (['open'],['open','enqueue'],['open','enqueue','deploy']))
+            for field in ('target','environment'):
+                require(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,62}',release[field]))
         require(isinstance(rule['id'],str) and rule['id'] and rule['id'] not in ids)
         ids.add(rule['id'])
         require(rule['owner'] in ('bridles','external','factory'))

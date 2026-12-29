@@ -175,11 +175,12 @@ def bridles_status(as_json):
 
 
 def main():
-    if sys.argv[1:2] in (['qa'], ['loops'], ['trial'], ['lab']):
+    if sys.argv[1:2] in (['qa'], ['loops'], ['trial'], ['lab'], ['release']):
         module = os.path.join(os.path.dirname(os.path.realpath(__file__)), sys.argv[1]+'.py')
         return runpy.run_path(module)['run'](sys.argv[2:])
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('release',help='Coordinate an authorized supervised PR, merge queue and GitHub deployment')
     commands.add_parser('lab',help='Inspect or run the fixed synthetic Bridles delivery lab')
     commands.add_parser('trial',help='Check a private patch in disposable containers or run Bridles draft preflight')
     commands.add_parser('loops',help='Run or pause policy-controlled GitHub analysis loops')
